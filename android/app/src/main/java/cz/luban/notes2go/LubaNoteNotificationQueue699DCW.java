@@ -313,7 +313,7 @@ public final class LubaNoteNotificationQueue699DCW {
           }
           if(dest==null) {dest=new JSONObject().put("id",id);result.put(dest);}
           JSONObject extra=row.optJSONObject("extra");
-          if(extra!=null) {dest.put("extra",extra);dest.put("data",extra);}
+          if(extra!=null) {dest.put("extra",extra);if(!dest.has("data")) dest.put("data",extra);}
         }
       } catch(Exception ignored) {}
     }
