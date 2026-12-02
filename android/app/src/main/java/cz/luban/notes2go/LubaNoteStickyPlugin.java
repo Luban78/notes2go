@@ -44,6 +44,7 @@ public class LubaNoteStickyPlugin extends Plugin {
     }
     getContext().getSharedPreferences(NAZEV, Context.MODE_PRIVATE)
       .edit().remove("n_" + id).commit();
+    LubaNoteNotificationQueue699DCW.remove(getContext(),id,false);
     call.resolve();
   }
 }
