@@ -5,6 +5,8 @@
 from pathlib import Path
 import json
 import re
+import subprocess
+import sys
 
 root = Path(__file__).resolve().parent.parent
 lock = json.loads((root / "package-lock.json").read_text(encoding="utf-8"))
@@ -96,6 +98,7 @@ if "LubaNoteStickyDismissReceiver" in source and "683AU" in source:
     source = kompatibilita_hodinek_683AZ(source)
     manager.write_text(source, encoding="utf-8")
     print("683AZ: compatible with Mi Band; 683AU/683AX preserved")
+    subprocess.run([sys.executable, str(root / "scripts/patch-local-notifications-699DCW.py")], check=True)
     raise SystemExit(0)
 
 # 1. Do not explicitly cancel reminder on DEFAULT click with autoCancel:false.
@@ -152,3 +155,5 @@ source = ochrana_otevreni_po_odlozeni_683AX(source)
 source = kompatibilita_hodinek_683AZ(source)
 manager.write_text(source, encoding="utf-8")
 print("683AZ: Native wearable-compatible sticky and snooze fixes patched (6.1.3)")
+
+subprocess.run([sys.executable, str(root / "scripts/patch-local-notifications-699DCW.py")], check=True)
