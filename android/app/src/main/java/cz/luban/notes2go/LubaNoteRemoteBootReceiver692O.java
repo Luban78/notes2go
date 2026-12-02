@@ -8,6 +8,7 @@ public final class LubaNoteRemoteBootReceiver692O extends BroadcastReceiver {
   @Override public void onReceive(Context context, Intent intent) {
     if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
       LubaNoteRemoteAlarm692O.restoreOnBoot(context);
+      LubaNoteNotificationQueue699DCW.restore(context);
     }
   }
 }

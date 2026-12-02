@@ -183,6 +183,27 @@ final class LubaNoteRemoteAlarm692O {
     return report.toString();
   }
 
+  // 699D-CW: map an already delivered native ID during upgrade. Read only.
+  static JSONObject legacyDelivered699DCW(Context ctx,int notificationId) {
+    try {
+      JSONObject records=load(ctx);
+      java.util.Iterator<String> keys=records.keys();
+      while(keys.hasNext()) {
+        String note=keys.next();
+        JSONObject row=records.optJSONObject(note);
+        JSONArray delivered=row==null?null:row.optJSONArray("delivered");
+        if(delivered==null) continue;
+        for(int i=0;i<delivered.length();i++) {
+          long at=delivered.optLong(i,0L);
+          if(at>0 && requestId(note,at)==notificationId)
+            return new JSONObject().put("id",notificationId).put("at",at)
+              .put("route","remote").put("noteId",note);
+        }
+      }
+    } catch(Exception ignored) {}
+    return null;
+  }
+
   private static int requestId(String noteId, long at) {
     return (noteId + "|" + at + "|692O").hashCode() & 0x7fffffff;
   }
@@ -212,6 +233,7 @@ final class LubaNoteRemoteAlarm692O {
         .edit().remove("n_" + requestId(id,at)).commit();
     NotificationManager notifications = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
     if (notifications != null) notifications.cancel(requestId(id,at));
+    LubaNoteNotificationQueue699DCW.remove(ctx,requestId(id,at),false);
   }
 
   // 699W: all callers see an ordinary failure, NEVER a process-killing
@@ -439,6 +461,7 @@ final class LubaNoteRemoteAlarm692O {
           .edit().remove("n_" + id).commit();
       NotificationManager manager = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
       if (manager != null) manager.cancel(id);
+      LubaNoteNotificationQueue699DCW.remove(ctx,id,true);
     } catch (RuntimeException | ClassNotFoundException ignored) {
       diag692X(ctx,"LOCAL_CANCEL_ERROR",null,0,"localId="+id);
       // Optional Capacitor plugin unavailable; JS restore remains the fallback.
@@ -698,6 +721,7 @@ final class LubaNoteRemoteAlarm692O {
       if(!ctx.getSharedPreferences("lubanote_sticky_notifications_683au",Context.MODE_PRIVATE)
           .edit().remove("n_"+notificationId).commit()) return false;
       manager.cancel(notificationId);
+      LubaNoteNotificationQueue699DCW.remove(ctx,notificationId,false);
       row.put("delivered",remaining);
       records.put(id,row);
       if(!ctx.getSharedPreferences(PREF,Context.MODE_PRIVATE).edit()
@@ -1023,7 +1047,9 @@ final class LubaNoteRemoteAlarm692O {
         .setShowWhen(true)
         .setCategory(Notification.CATEGORY_REMINDER);
     if(Build.VERSION.SDK_INT<26) builder.setDefaults(Notification.DEFAULT_ALL);
-    manager.notify(requestId(id,at),builder.build());
+    Notification first=builder.build();
+    if(!LubaNoteNotificationQueue699DCW.postRemote(ctx,requestId(id,at),first,id,at))
+      manager.notify(requestId(id,at),first);
     diag692X(ctx,"REMOTE_NOTIFICATION_POSTED",id,at,"notificationId="+requestId(id,at));
     diag696Z(ctx,"POSTED",id,at,"notificationId="+requestId(id,at));
   }

@@ -773,6 +773,7 @@ public class MainActivity extends BridgeActivity {
   @Override
   public void onResume() {
     super.onResume();
+    LubaNoteNotificationQueue699DCW.restore(this);
     zobrazPrekrytiPriNavratu685Q();
     ohlasZivotniCyklus685F("ON_RESUME");
     // 699Z: Also recover an already persisted native tap on Activity resume.

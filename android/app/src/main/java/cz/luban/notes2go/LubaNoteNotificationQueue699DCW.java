@@ -1,0 +1,333 @@
+package cz.luban.notes2go;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Build;
+import android.service.notification.StatusBarNotification;
+import androidx.core.app.NotificationCompat;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 699D-CW: experimental delivered-reminder projection. Never changes AlarmManager
+ * or recurrence. Durable ledger contains only technical routing metadata, not note text.
+ * All ledger mutations and notification projection share the existing alarm lock.
+ */
+public final class LubaNoteNotificationQueue699DCW {
+  private static final String PREF="lubanote_delivered_699dcw";
+  private static final String ROWS="rows";
+  static final String ACTION="cz.luban.notes2go.DELIVERED_DISMISS_699DCW";
+  static final String EXTRA_ID="queueId699DCW";
+  private static final int SUMMARY=-6990400;
+  private static final String SUMMARY_CHANNEL="reminders_summary_699dcw";
+  private static final Map<Integer,String> titles=new HashMap<>();
+  private LubaNoteNotificationQueue699DCW() {}
+
+  private static NotificationManager manager(Context c) {
+    return (NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);
+  }
+  private static SharedPreferences prefs(Context c) {
+    return c.getSharedPreferences(PREF,Context.MODE_PRIVATE);
+  }
+  private static LinkedHashMap<Integer,JSONObject> read(Context c) throws Exception {
+    LinkedHashMap<Integer,JSONObject> rows=new LinkedHashMap<>();
+    JSONArray a=new JSONArray(prefs(c).getString(ROWS,"[]"));
+    for(int i=0;i<a.length();i++) {
+      JSONObject row=a.getJSONObject(i);
+      int id=row.optInt("id",0);
+      if(id>0 && LubaNoteStickyPlugin.jeAktivni(c,id)) rows.put(id,row);
+    }
+    return rows;
+  }
+  private static boolean save(Context c,LinkedHashMap<Integer,JSONObject> rows) {
+    JSONArray a=new JSONArray();
+    for(JSONObject row:rows.values()) a.put(row);
+    return prefs(c).edit().putString(ROWS,a.toString()).commit();
+  }
+  private static boolean reminder(Notification n) {
+    return n!=null && Build.VERSION.SDK_INT>=26 && "reminders".equals(n.getChannelId())
+      && (n.flags & Notification.FLAG_GROUP_SUMMARY)==0;
+  }
+  private static JSONObject technicalExtra(JSONObject source) throws Exception {
+    JSONObject in=source==null?null:source.optJSONObject("extra");
+    JSONObject out=new JSONObject();
+    if(in!=null) {
+      for(String key:new String[]{"lubanoteType","taskId","sourceNoteId","plannedItemId"}) {
+        String value=in.optString(key,"");
+        if(value.matches("[a-zA-Z0-9_:-]{1,128}")) out.put(key,value);
+      }
+      if(in.optBoolean("recurring",false)) out.put("recurring",true);
+    }
+    return out;
+  }
+  private static JSONObject localRow(int id,long at,JSONObject source) throws Exception {
+    return new JSONObject().put("id",id).put("at",at).put("route","local")
+      .put("extra",technicalExtra(source));
+  }
+  private static JSONObject remoteRow(int id,long at,String note) throws Exception {
+    return new JSONObject().put("id",id).put("at",at).put("route","remote")
+      .put("noteId",note);
+  }
+  private static void rememberTitle(int id,Notification n) {
+    if(n==null || n.extras==null) return;
+    CharSequence t=n.extras.getCharSequence(Notification.EXTRA_TITLE);
+    if(t!=null && t.length()>0) titles.put(id,t.toString());
+  }
+  private static void adopt(Context c,LinkedHashMap<Integer,JSONObject> rows,
+      StatusBarNotification[] active) throws Exception {
+    // Migration: only already-visible, registered reminders; no future alarms.
+    java.util.Arrays.sort(active,java.util.Comparator.comparingLong(StatusBarNotification::getPostTime));
+    for(StatusBarNotification sbn:active) {
+      int id=sbn.getId();
+      if(id<=0 || rows.containsKey(id) || sbn.getTag()!=null || !reminder(sbn.getNotification())
+          || !LubaNoteStickyPlugin.jeAktivni(c,id)) continue;
+      JSONObject remote=LubaNoteRemoteAlarm692O.legacyDelivered699DCW(c,id);
+      JSONObject row=remote!=null?remote:localRow(id,sbn.getNotification().when,null);
+      rows.put(id,row);
+      rememberTitle(id,sbn.getNotification());
+    }
+  }
+  private static int other(LinkedHashMap<Integer,JSONObject> rows,StatusBarNotification[] active) {
+    int n=0;
+    for(StatusBarNotification s:active)
+      if(s.getId()!=SUMMARY && (s.getTag()!=null || !rows.containsKey(s.getId()))) n++;
+    return n;
+  }
+  private static List<Integer> visible(LinkedHashMap<Integer,JSONObject> rows,StatusBarNotification[] active) {
+    return LubaNoteNotificationPolicy699DCW.visible(new ArrayList<>(rows.keySet()),other(rows,active));
+  }
+  private static PendingIntent dismiss(Context c,int id) {
+    Intent i=new Intent(c,LubaNoteStickyDismissReceiver.class).setAction(ACTION)
+      .setData(Uri.parse("lubanote://delivered-dismiss/"+id)).putExtra(EXTRA_ID,id);
+    return PendingIntent.getBroadcast(c,id,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+  }
+  static Intent openIntent(Context c,JSONObject row) throws Exception {
+    int id=row.getInt("id");
+    Intent i=new Intent(c,MainActivity.class);
+    i.setData(Uri.parse("lubanote://delivered-open/"+id));
+    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    if("remote".equals(row.optString("route"))) {
+      i.putExtra("lubanote_remote_direct_tap_699AB",true);
+      i.putExtra(LubaNoteRemoteOpen692T.NOTE,row.getString("noteId"));
+      i.putExtra(LubaNoteRemoteOpen692T.AT,row.getLong("at"));
+    } else {
+      JSONObject payload=new JSONObject().put("id",id).put("channelId","reminders")
+        .put("autoCancel",false).put("extra",row.optJSONObject("extra"));
+      i.setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+      i.putExtra("LocalNotificationId",id);
+      i.putExtra("LocalNotificationUserAction","tap");
+      i.putExtra("LocalNotficationObject",payload.toString());
+      i.putExtra("LocalNotificationRepeating",false);
+    }
+    return i;
+  }
+  private static String title(JSONObject row) {
+    String t=titles.get(row.optInt("id"));
+    return t==null?"LubaNote – připomínka":t;
+  }
+  private static Notification restored(Context c,JSONObject row) throws Exception {
+    int id=row.getInt("id");
+    PendingIntent tap=PendingIntent.getActivity(c,id,openIntent(c,row),
+      PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+    return new NotificationCompat.Builder(c,"reminders")
+      .setSmallIcon(R.drawable.ic_stat_lubanote).setContentTitle(title(row))
+      .setContentText("Nevyřízená připomínka – klepnutím ji otevřeš.")
+      .setWhen(row.optLong("at",System.currentTimeMillis())).setShowWhen(true)
+      .setContentIntent(tap).setDeleteIntent(dismiss(c,id)).setAutoCancel(false)
+      .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .setCategory(NotificationCompat.CATEGORY_REMINDER).build();
+  }
+  private static Notification summary(Context c,int count) {
+    NotificationManager nm=manager(c);
+    if(Build.VERSION.SDK_INT>=26) {
+      NotificationChannel ch=new NotificationChannel(SUMMARY_CHANNEL,"Souhrn připomínek",
+        NotificationManager.IMPORTANCE_LOW);
+      ch.setSound(null,null); ch.enableVibration(false); nm.createNotificationChannel(ch);
+    }
+    Intent i=new Intent(c,LubaNoteReminderQueueActivity699DCW.class);
+    PendingIntent tap=PendingIntent.getActivity(c,SUMMARY,i,
+      PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+    return new NotificationCompat.Builder(c,SUMMARY_CHANNEL)
+      .setSmallIcon(R.drawable.ic_stat_lubanote).setContentTitle("Nevyřízené připomínky: "+count)
+      .setContentText("Další připomínky – klepnutím zobrazíš seznam.")
+      .setNumber(count).setContentIntent(tap).setDeleteIntent(dismiss(c,SUMMARY))
+      .setAutoCancel(false).setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build();
+  }
+  private static void removeOverflow(NotificationManager nm,LinkedHashMap<Integer,JSONObject> rows,
+      List<Integer> wanted,StatusBarNotification[] active) {
+    for(StatusBarNotification s:active)
+      if(s.getTag()==null && rows.containsKey(s.getId()) && !wanted.contains(s.getId()))
+        nm.cancel(s.getId()); // keep ledger and sticky registration
+  }
+  private static void finishProjection(Context c,NotificationManager nm,
+      LinkedHashMap<Integer,JSONObject> rows,List<Integer> wanted,StatusBarNotification[] active,
+      int posted,int force) {
+    Set<Integer> present=new HashSet<>();
+    int oldSummary=-1;
+    for(StatusBarNotification s:active) {
+      if(s.getTag()!=null) continue;
+      present.add(s.getId());
+      if(s.getId()==SUMMARY) oldSummary=s.getNotification().number;
+    }
+    if(posted>0) present.add(posted);
+    for(int id:wanted) {
+      if(id==posted || (present.contains(id) && id!=force)) continue;
+      try {nm.notify(id,restored(c,rows.get(id)));} catch(Exception ignored) {}
+    }
+    int hidden=rows.size()-wanted.size();
+    if(hidden==0) {
+      if(oldSummary>=0) nm.cancel(SUMMARY);
+    } else if(other(rows,active)+wanted.size()+1<=9 && (hidden!=oldSummary || force==SUMMARY)) {
+      // Only a silent projection, never a new alert or an AlarmManager operation.
+      nm.notify(SUMMARY,summary(c,hidden));
+    }
+    titles.keySet().retainAll(rows.keySet());
+  }
+  private static boolean post(Context c,int id,Notification n,JSONObject row) {
+    synchronized(LubaNoteRemoteAlarm692O.class) {
+      NotificationManager nm=manager(c);
+      if(nm==null || id<=0 || !reminder(n) || !LubaNoteStickyPlugin.jeAktivni(c,id)) return false;
+      LinkedHashMap<Integer,JSONObject> rows;
+      StatusBarNotification[] active;
+      List<Integer> wanted;
+      try {
+        active=nm.getActiveNotifications();
+        rows=read(c);
+        adopt(c,rows,active);
+        // Same ID is a new delivery (not a swipe restore). Keep it newest.
+        rows.remove(id); rows.put(id,row); rememberTitle(id,n);
+        if(!save(c,rows)) return false; // no eviction before durable storage
+        wanted=visible(rows,active);
+        removeOverflow(nm,rows,wanted,active);
+        n.deleteIntent=dismiss(c,id);
+      } catch(Exception e) {return false;}
+      // Preserve the exact first-delivery notification: channel, sound, tap, wearable flags.
+      // Do not catch a platform notify failure and mark it as successfully posted.
+      nm.notify(id,n);
+      try {finishProjection(c,nm,rows,wanted,active,id,0);}
+      catch(Exception ignored) {}
+      return true;
+    }
+  }
+  public static boolean postLocal(Context c,int id,Notification n,String source) {
+    try {
+      JSONObject payload=new JSONObject(source);
+      JSONObject extra=technicalExtra(payload);
+      String kind=extra.optString("lubanoteType","");
+      if(payload.optBoolean("autoCancel",true) || !"reminders".equals(payload.optString("channelId"))
+          || (!"note".equals(kind) && !"planned".equals(kind))) return false;
+      return post(c,id,n,localRow(id,n.when,payload));
+    } catch(Exception e) {return false;}
+  }
+  static boolean postRemote(Context c,int id,Notification n,String note,long at) {
+    try {return post(c,id,n,remoteRow(id,at,note));}
+    catch(Exception e) {return false;}
+  }
+  private static void reconcile(Context c,int force) throws Exception {
+    NotificationManager nm=manager(c);
+    if(nm==null || Build.VERSION.SDK_INT<26 || !nm.areNotificationsEnabled()) return;
+    LinkedHashMap<Integer,JSONObject> rows=read(c);
+    StatusBarNotification[] active=nm.getActiveNotifications();
+    adopt(c,rows,active);
+    if(!save(c,rows)) return;
+    List<Integer> wanted=visible(rows,active);
+    removeOverflow(nm,rows,wanted,active);
+    finishProjection(c,nm,rows,wanted,active,0,force);
+  }
+  static void restore(Context c) {
+    synchronized(LubaNoteRemoteAlarm692O.class) {try {reconcile(c,0);} catch(Exception ignored) {}}
+  }
+  static boolean dismissManaged(Context c,int id) {
+    synchronized(LubaNoteRemoteAlarm692O.class) {
+      try {
+        // A stale dismissal of a deliberately demoted/removed item must not re-post it.
+        if(id!=SUMMARY && !read(c).containsKey(id)) return false;
+        reconcile(c,id);
+        return true;
+      } catch(Exception ignored) {return true;}
+    }
+  }
+  public static void remove(Context c,int id,boolean onlyLocal) {
+    synchronized(LubaNoteRemoteAlarm692O.class) {
+      try {
+        // Read raw ledger because native cancellation may already have removed the sticky flag.
+        JSONArray raw=new JSONArray(prefs(c).getString(ROWS,"[]"));
+        LinkedHashMap<Integer,JSONObject> rows=new LinkedHashMap<>();
+        boolean found=false;
+        for(int i=0;i<raw.length();i++) {
+          JSONObject r=raw.getJSONObject(i);
+          int key=r.optInt("id");
+          if(key==id && (!onlyLocal || "local".equals(r.optString("route")))) {found=true;continue;}
+          if(key>0 && LubaNoteStickyPlugin.jeAktivni(c,key)) rows.put(key,r);
+        }
+        if(!found || !save(c,rows)) return;
+        c.getSharedPreferences("lubanote_sticky_notifications_683au",Context.MODE_PRIVATE)
+          .edit().remove("n_"+id).commit();
+        titles.remove(id);
+        NotificationManager nm=manager(c);
+        if(nm!=null) nm.cancel(id);
+        reconcile(c,0);
+      } catch(Exception ignored) {}
+    }
+  }
+  public static void clearDelivered(Context c) {
+    synchronized(LubaNoteRemoteAlarm692O.class) {
+      try {
+        LinkedHashMap<Integer,JSONObject> rows=read(c);
+        if(!save(c,new LinkedHashMap<>())) return;
+        SharedPreferences.Editor e=c.getSharedPreferences("lubanote_sticky_notifications_683au",Context.MODE_PRIVATE).edit();
+        for(int id:rows.keySet()) e.remove("n_"+id);
+        e.commit(); titles.clear();
+        NotificationManager nm=manager(c);
+        if(nm!=null) {for(int id:rows.keySet()) nm.cancel(id); nm.cancel(SUMMARY);}
+      } catch(Exception ignored) {}
+    }
+  }
+  public static void augmentDelivered(Context c,JSONArray result) {
+    synchronized(LubaNoteRemoteAlarm692O.class) {
+      try {
+        LinkedHashMap<Integer,JSONObject> rows=read(c);
+        for(JSONObject row:rows.values()) {
+          // Native remote occurrences keep their existing exact-resolution route.
+          if(!"local".equals(row.optString("route"))) continue;
+          int id=row.getInt("id");
+          JSONObject dest=null;
+          for(int i=0;i<result.length();i++) {
+            JSONObject item=result.optJSONObject(i);
+            if(item!=null && item.optInt("id")==id && item.isNull("tag")) {dest=item;break;}
+          }
+          if(dest==null) {dest=new JSONObject().put("id",id);result.put(dest);}
+          JSONObject extra=row.optJSONObject("extra");
+          if(extra!=null) {dest.put("extra",extra);if(!dest.has("data")) dest.put("data",extra);}
+        }
+      } catch(Exception ignored) {}
+    }
+  }
+  static List<JSONObject> snapshot(Context c) {
+    synchronized(LubaNoteRemoteAlarm692O.class) {
+      List<JSONObject> out=new ArrayList<>();
+      try {
+        for(JSONObject row:read(c).values()) {
+          JSONObject copy=new JSONObject(row.toString());
+          copy.put("displayTitle",title(row)); out.add(copy);
+        }
+      } catch(Exception ignored) {}
+      return out;
+    }
+  }
+}

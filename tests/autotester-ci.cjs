@@ -26,8 +26,9 @@ contextGlobal.postMessage=(msg)=>{
 };
 const sandbox=vm.createContext(contextGlobal);
 contextGlobal.importScripts=(filename)=>{
-  const safe=path.basename(filename);
-  if(safe!==filename)throw Error('Cannot import from another directory');
+  // Worker cache-busting query strings are URL metadata, not disk filenames.
+  const safe=String(filename).split(/[?#]/,1)[0];
+  if(!/^[A-Za-z0-9_.-]+\.js$/.test(safe)||safe!==path.basename(safe))throw Error('Cannot import from another directory');
   vm.runInContext(fs.readFileSync(path.join(root,safe),'utf8'),sandbox,{filename:safe,timeout:8000});
 };
 contextGlobal.fetch=async url=>{

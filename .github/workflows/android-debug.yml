@@ -31,6 +31,9 @@ jobs:
         if: steps.node-modules-cache.outputs.cache-hit != 'true'
         run: npm ci
 
+      - name: Isolated AutoTester regressions (no live backend)
+        run: node tests/autotester-ci.cjs
+
       - name: Generate build version
         run: |
           echo "window.LUBANOTE_VERSION = '0.9.${GITHUB_RUN_NUMBER}';" > build-version.js
@@ -60,6 +63,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Test delivered reminder queue policy (699D-CW)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/lubanote-queue-tests
+          javac -d /tmp/lubanote-queue-tests android/app/src/main/java/cz/luban/notes2go/LubaNoteNotificationPolicy699DCW.java tests/NotificationPolicy699DCWTest.java
+          java -cp /tmp/lubanote-queue-tests cz.luban.notes2go.NotificationPolicy699DCWTest
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
