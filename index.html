@@ -85,7 +85,7 @@
   <link rel="stylesheet" href="cloudUsage699AR.css?v=699AV-fixed-quota-modal">
   <link rel="stylesheet" href="settingsAccordion683BJ.css?v=683BK-accordion-value-animation">
   <link rel="stylesheet" href="googleAccountsGC3.css?v=GC3">
-  <link rel="stylesheet" href="googlePlanGC4.css?v=GC5-compact-row">
+  <link rel="stylesheet" href="googlePlanGC4.css?v=GC6-aligned-days">
   <link rel="stylesheet" href="quickMenu683BM.css?v=699AZ-menu-edge-spacing">
   <link rel="stylesheet" href="editorKeyboardPreferences683BN.css?v=683BN-display-prefs">
   <link rel="stylesheet" href="fontAssets683BQ.css?v=683BQ-font-assets">
@@ -746,10 +746,12 @@
   
   <section id="dayDetailScreen" class="dayDetailScreen" hidden>
     
-    <div class="dayDetailHeader">
-      
+    <div class="dayDetailHeader lnGC6DayHeader">
+      <button id="dayDetailPrevDay" class="lnGC6DayArrow lubaIconOnlyButton" type="button" aria-label="Předchozí den">
+        <span class="lubaActionIcon" data-luba-icon="sipkaVlevo" aria-hidden="true"></span>
+      </button>
       <button id="dayDetailBackButton" class="dayDetailBackButton" type="button" aria-label="Zpět na kalendář">
-        <span class="dayDetailBackArrow lubaActionIcon" data-luba-icon="sipkaVlevo" aria-hidden="true"></span>
+        <span class="dayDetailBackArrow lubaActionIcon" data-luba-icon="kalendar" aria-hidden="true"></span>
         
         <span id="dayDetailTitle">
           Vybraný den
@@ -757,6 +759,9 @@
       </button>
 
 
+      <button id="dayDetailNextDay" class="lnGC6DayArrow lubaIconOnlyButton" type="button" aria-label="Následující den">
+        <span class="lubaActionIcon" data-luba-icon="sipkaVpravo" aria-hidden="true"></span>
+      </button>
       <button id="dayDetailAddTaskButton" class="dayDetailAddTaskButton lubaIconOnlyButton" type="button" aria-label="Přidat úkol na tento den">
         <span class="plannerAddTaskGlyph" aria-hidden="true">+</span>
       </button>
@@ -3094,7 +3099,7 @@
   <script src="planner.js?v=699G-todo-selection-planner"></script>
   
   
-  <script src="calendar.js?v=GC4-google-plan"></script>
+  <script src="calendar.js?v=GC6-detail-days"></script>
   
   <script src="cardView.js?v=20260909-card-drag-order-326"></script>
   
@@ -3118,7 +3123,7 @@
   <script src="sharingIdentity.js?v=20260919-required-username-630"></script>
   <script src="settingsAccordion683BJ.js?v=GC3-google-accounts"></script>
   <script src="googleAccountsGC3.js?v=GC3-google-accounts"></script>
-  <script src="googlePlanGC4.js?v=GC5-compact-row"></script>
+  <script src="googlePlanGC4.js?v=GC6-aligned-days"></script>
   <script src="securitySettings683BT.js?v=688N-security-e2e-action"></script>
   <script src="editorKeyboardPreferences683BN.js?v=683BN-display-prefs"></script>
   <script src="globalFonts683BQ.js?v=683BQ-global-fonts"></script>

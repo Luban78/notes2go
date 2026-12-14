@@ -235,7 +235,7 @@
   }
   function renderRow(target,item){
     const row=make('div','','calendarAgendaItem lnGC4Row lnGC5Row');
-    const time=make('div','','lnGC5Time');
+    const time=make('div','','calendarAgendaTime lnGC5Time');
     const task=item.sourceType==='google-task';
     const type=task?tr('Google Úkol','Google Task'):tr('Google Kalendář','Google Calendar');
     const title=make('div',item.text||tr('Bez názvu','Untitled'),'lnGC5Title');
@@ -247,7 +247,7 @@
     }
     // Account remains available as accessible context / hover, not repeated in visible rows.
     row.title=type+(item.account?' · '+item.account:'');
-    row.append(time,sourceIcon(task,type),title);
+    row.append(time,title,sourceIcon(task,type));
     target.append(row);
   }
   let wasActive=active();

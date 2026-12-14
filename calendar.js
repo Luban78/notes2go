@@ -268,17 +268,8 @@ calendarSelectedDateButton?.addEventListener(
     calendarScreen.hidden = true;
     dayDetailScreen.hidden = false;
 
-    if (dayDetailTitle) {
-      dayDetailTitle.textContent =
-        calendarSelectedDateText?.textContent ||
-        calendarSelectedDateButton.textContent;
-    }
-
-    if (dayDetailItems) {
-      renderCalendarItems(
-        dayDetailItems
-      );
-    }
+    renderCalendar();
+    if (dayDetailItems) dayDetailItems.scrollTop = 0;
   }
 );
 
@@ -288,10 +279,21 @@ dayDetailBackButton?.addEventListener(
   () => {
     dayDetailScreen.hidden = true;
     calendarScreen.hidden = false;
+    renderCalendar();
   }
 );
 
-
+// GC6: local calendar-day arithmetic (not 24h milliseconds across DST).
+function posunDetailDneGC6(krok) {
+  if (!dayDetailScreen || dayDetailScreen.hidden || ![-1,1].includes(krok)) return;
+  const den = calendarSelectedDay;
+  calendarSelectedDay = new Date(den.getFullYear(), den.getMonth(), den.getDate() + krok);
+  calendarCurrentDate = new Date(calendarSelectedDay.getFullYear(), calendarSelectedDay.getMonth(), 1);
+  renderCalendar();
+  if (dayDetailItems) dayDetailItems.scrollTop = 0;
+}
+document.getElementById("dayDetailPrevDay")?.addEventListener("click", () => posunDetailDneGC6(-1));
+document.getElementById("dayDetailNextDay")?.addEventListener("click", () => posunDetailDneGC6(1));
 
 let calendarCurrentDate = new Date();
 let calendarSelectedDay = new Date();
@@ -790,6 +792,7 @@ function renderCalendar() {
     dayDetailScreen.hidden === false &&
     dayDetailItems
   ) {
+    if (dayDetailTitle) dayDetailTitle.textContent = formatCalendarDate(calendarSelectedDay);
     renderCalendarItems(dayDetailItems);
   }
   window.LubaNoteGooglePlanGC4?.ensure();

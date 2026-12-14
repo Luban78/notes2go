@@ -29,14 +29,28 @@ test('page traversal and refusal of partial result',async()=>{
  await assert.rejects(allPages(async token=>{if(token)throw Error('failed');return {items:[1],nextPageToken:'next'};}),/failed/);
 });
 
-test('GC5 Google rows have independent direct time, icon and title layout',()=>{
+test('GC6 Google rows align with native swipe columns; source icon is last',()=>{
  const fs=require('node:fs'),path=require('node:path');
  const js=fs.readFileSync(path.join(__dirname,'../googlePlanGC4.js'),'utf8');
  const css=fs.readFileSync(path.join(__dirname,'../googlePlanGC4.css'),'utf8');
  const render=js.slice(js.indexOf('  function renderRow'),js.indexOf('  let wasActive'));
- assert.match(render,/row\.append\(time,sourceIcon\(task,type\),title\)/);
+ assert.match(render,/row\.append\(time,title,sourceIcon\(task,type\)\)/);
  assert.doesNotMatch(render,/calendarAgendaSwipeContent|lnGC4Account|make\('div',item\.account/);
  assert.match(css,/#calendarDayItems > \.calendarAgendaItem\.lnGC5Row,/);
  assert.match(css,/#dayDetailItems > \.calendarAgendaItem\.lnGC5Row/);
- assert.match(css,/grid-template-columns: minmax\(4\.5rem, max-content\) 20px minmax\(0, 1fr\)!important/);
+ assert.match(css,/grid-template-columns:var\(--ln-gc6-time\) minmax\(0,1fr\) var\(--ln-gc6-action\)!important/);
+ assert.match(css,/#dayDetailItems > \.calendarAgendaItem > \.calendarAgendaSwipeContent/);
+});
+
+test('GC6 detail arrows keep detail open, advance month/year and update selected date',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const source=fs.readFileSync(path.join(__dirname,'../calendar.js'),'utf8');
+ const fn=source.slice(source.indexOf('function posunDetailDneGC6('),source.indexOf('document.getElementById("dayDetailPrevDay")'));
+ const run=new Function('calendarSelectedDay','krok','hidden', 'let calendarCurrentDate;const dayDetailScreen={hidden};const dayDetailItems={scrollTop:99};let renders=0;function renderCalendar(){renders++;}'+fn+';posunDetailDneGC6(krok);return {day:calendarSelectedDay,month:calendarCurrentDate,renders,scroll:dayDetailItems.scrollTop,hidden:dayDetailScreen.hidden};');
+ const a=run(new Date(2026,11,31),1,false);
+ assert.equal(a.day.getFullYear(),2027);assert.equal(a.day.getMonth(),0);assert.equal(a.day.getDate(),1);
+ assert.equal(a.month.getDate(),1);assert.equal(a.renders,1);assert.equal(a.scroll,0);assert.equal(a.hidden,false);
+ const b=run(new Date(2028,2,1),-1,false);assert.equal(b.day.getDate(),29);assert.equal(b.month.getMonth(),1);
+ const c=run(new Date(2026,11,14),1,true);assert.equal(c.day.getDate(),14);assert.equal(c.renders,0);
+ assert.match(source,/dayDetailTitle\.textContent = formatCalendarDate\(calendarSelectedDay\)/);
 });
