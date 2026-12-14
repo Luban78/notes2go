@@ -29,12 +29,14 @@ test('page traversal and refusal of partial result',async()=>{
  await assert.rejects(allPages(async token=>{if(token)throw Error('failed');return {items:[1],nextPageToken:'next'};}),/failed/);
 });
 
-test('GC6 Google rows align with native swipe columns; source icon is last',()=>{
+test('GC7 Google rows align with native swipe columns and keep menu space',()=>{
  const fs=require('node:fs'),path=require('node:path');
  const js=fs.readFileSync(path.join(__dirname,'../googlePlanGC4.js'),'utf8');
  const css=fs.readFileSync(path.join(__dirname,'../googlePlanGC4.css'),'utf8');
  const render=js.slice(js.indexOf('  function renderRow'),js.indexOf('  let wasActive'));
- assert.match(render,/row\.append\(time,title,sourceIcon\(task,type\)\)/);
+ assert.match(render,/row\.append\(time,title,actions\)/);
+ assert.match(render,/actions\.append\(sourceIcon\(task,type\)\)/);
+ assert.match(render,/actions\.append\(menu\)/);
  assert.doesNotMatch(render,/calendarAgendaSwipeContent|lnGC4Account|make\('div',item\.account/);
  assert.match(css,/#calendarDayItems > \.calendarAgendaItem\.lnGC5Row,/);
  assert.match(css,/#dayDetailItems > \.calendarAgendaItem\.lnGC5Row/);
@@ -53,4 +55,25 @@ test('GC6 detail arrows keep detail open, advance month/year and update selected
  const b=run(new Date(2028,2,1),-1,false);assert.equal(b.day.getDate(),29);assert.equal(b.month.getMonth(),1);
  const c=run(new Date(2026,11,14),1,true);assert.equal(c.day.getDate(),14);assert.equal(c.renders,0);
  assert.match(source,/dayDetailTitle\.textContent = formatCalendarDate\(calendarSelectedDay\)/);
+});
+
+test('GC7 only workingLocation is hidden, ordinary all-day event with same name remains',()=>{
+ const wrap=(eventType,id)=>({kind:'event',id,account:'test',data:{id,eventType,title:'Kancelář',start:{date:'2026-12-14'},end:{date:'2026-12-15'}}});
+ assert.deepEqual(project([wrap('workingLocation','work'),wrap('default','real'),wrap('outOfOffice','away')],'2026-12-14').map(x=>x.id),['real','away']);
+});
+test('GC7 three header buttons in agreed order, date is not a button',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+ const h=html.slice(html.indexOf('<div class="dayDetailHeader lnGC6DayHeader">'),html.indexOf('<div id="dayDetailItems"'));
+ assert.deepEqual([...h.matchAll(/<button id="([^"]+)"/g)].map(x=>x[1]),['dayDetailPrevDay','dayDetailAddTaskButton','dayDetailNextDay']);
+ assert.match(h,/<span id="dayDetailTitle">/);
+ assert.equal(h.includes('dayDetailBackButton'),false);
+});
+test('GC7 successful status is hidden, refresh is foreground only and source changes invalidate',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const s=fs.readFileSync(path.join(__dirname,'../googlePlanGC4.js'),'utf8');
+ assert.match(s,/case 'ready':break;/);
+ assert.match(s,/bar\.hidden=!text/);
+ assert.match(s,/active\(\)&&!document\.hidden&&navigator\.onLine/);
+ assert.match(s,/lubanote:google-sources-changed/);
 });

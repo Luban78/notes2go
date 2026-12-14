@@ -39,9 +39,6 @@ const dayDetailTitle =
 const dayDetailItems =
   document.getElementById("dayDetailItems");
 
-const dayDetailBackButton =
-  document.getElementById("dayDetailBackButton");
-
 const plannerAddTaskButton =
   document.getElementById(
     "plannerAddTaskButton"
@@ -273,15 +270,6 @@ calendarSelectedDateButton?.addEventListener(
   }
 );
 
-
-dayDetailBackButton?.addEventListener(
-  "click",
-  () => {
-    dayDetailScreen.hidden = true;
-    calendarScreen.hidden = false;
-    renderCalendar();
-  }
-);
 
 // GC6: local calendar-day arithmetic (not 24h milliseconds across DST).
 function posunDetailDneGC6(krok) {

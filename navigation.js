@@ -133,7 +133,8 @@
      PLÁN / KALENDÁŘ
   ------------------------------ */
 
-  function otevriPlannerKalendar() {
+  function otevriPlannerKalendar(event) {
+    const zachovatDen = event?.currentTarget === plannerCalendarTabButton && !dayDetailScreen.hidden;
     closeMainMenu();
 
     hideAllMainScreens();
@@ -146,8 +147,10 @@
     plannerSubnav.hidden = false;
     calendarScreen.hidden = false;
 
-    calendarCurrentDate = new Date();
-    calendarSelectedDay = new Date();
+    if (!zachovatDen) {
+      calendarCurrentDate = new Date();
+      calendarSelectedDay = new Date();
+    }
 
     setActiveModule(plannerButton);
     setPlannerSubtab(plannerCalendarTabButton);

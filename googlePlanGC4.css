@@ -3,13 +3,14 @@
 .lnGC4Status[hidden]{display:none!important}
 .lnGC4Refresh{border:1px solid var(--color-border);border-radius:9px;padding:8px 10px;background:var(--color-surface);color:var(--color-text);font:inherit;min-height:36px}
 .lnGC4Refresh:disabled{opacity:.55}
+.lnGC4Refresh[hidden]{display:none!important}
 /* GC6: one aligned grid for both external and native agenda rows.
  * The native swipe block and the Google direct row use identical tracks.
  * The last column is either the native menu or the Google source icon.
  */
 #calendarDayItems,#dayDetailItems {
   --ln-gc6-time: 4.65rem;
-  --ln-gc6-action: 42px;
+  --ln-gc6-action: 60px;
   --ln-gc6-gap: 8px;
 }
 #calendarDayItems > .calendarAgendaItem.lnGC5Row,
@@ -49,9 +50,8 @@
 }
 .lnGC5Row .lnGC5Start,.lnGC5Row .lnGC5End {display:block}
 .lnGC5Row .lnGC5End {
-  font-size:.75em;
-  color:var(--color-text-secondary);
-  font-weight:400;
+  font:inherit;
+  color:inherit;
   margin-top:2px;
   white-space:nowrap;
 }
@@ -86,7 +86,7 @@
 @media(min-width:1100px) and (hover:hover) and (pointer:fine) {
   #calendarDayItems,#dayDetailItems {
     --ln-gc6-time:max(4.65rem,var(--ln-dpv-time-width,62px));
-    --ln-gc6-action:34px;
+    --ln-gc6-action:60px;
     --ln-gc6-gap:var(--ln-dpv-item-gap,9px);
   }
   #calendarDayItems > .calendarAgendaItem.lnGC5Row,
@@ -98,58 +98,39 @@
 @media(max-width:360px) {
   #calendarDayItems,#dayDetailItems {
     --ln-gc6-time:4.15rem;
-    --ln-gc6-action:36px;
+    --ln-gc6-action:54px;
     --ln-gc6-gap:6px;
   }
 }
-/* GC6: detail header retains the date button as return-to-month.
- * The two adjacent arrows move the selected date, plus adds on that date.
- */
+/* GC7: source icon before read-only menu; native titles stay aligned. */
+.lnGC7Actions{display:flex;align-items:center;justify-content:flex-end;gap:4px;min-width:0}
+#calendarDayItems .calendarAgendaSwipeContent > .calendarAgendaMenu,
+#dayDetailItems .calendarAgendaSwipeContent > .calendarAgendaMenu {justify-self:end}
+#calendarDayItems .lnGC7Menu,#dayDetailItems .lnGC7Menu{
+  width:32px!important;min-width:0!important;height:40px;padding:0!important;
+  display:flex;align-items:center;justify-content:center;color:var(--color-text-secondary);
+}
 #dayDetailScreen .dayDetailHeader.lnGC6DayHeader {
+  --ln-gc7-day-button:44px;
   display:grid;
-  grid-template-columns:40px minmax(0,1fr) 40px 44px;
-  gap:6px;
-  align-items:center;
-  width:100%;
+  grid-template-columns:var(--ln-gc7-day-button) minmax(0,1fr) repeat(2,var(--ln-gc7-day-button));
+  gap:6px;align-items:center;width:100%;
 }
-#dayDetailScreen .lnGC6DayHeader #dayDetailBackButton {
-  width:100%;
-  max-width:none;
-  min-width:0;
-  min-height:44px;
-  margin:0;
-  padding:6px 5px;
-  gap:5px;
-  white-space:normal;
-  text-align:center;
+#dayDetailScreen .lnGC6DayHeader #dayDetailTitle{
+  min-width:0;text-align:center;line-height:1.2;font-size:1rem;
+  font-weight:700;color:var(--color-text);overflow-wrap:normal;
 }
-#dayDetailScreen .lnGC6DayHeader #dayDetailTitle {
-  min-width:0;
-  line-height:1.2;
-  overflow-wrap:normal;
+#dayDetailScreen .lnGC6DayHeader .lnGC6DayArrow,
+#dayDetailScreen .lnGC6DayHeader #dayDetailAddTaskButton{
+  display:flex;align-items:center;justify-content:center;
+  width:var(--ln-gc7-day-button)!important;height:var(--ln-gc7-day-button)!important;
+  min-width:var(--ln-gc7-day-button)!important;min-height:var(--ln-gc7-day-button)!important;
+  padding:0;margin:0;border:1px solid var(--color-border);border-radius:12px;
+  background:var(--color-surface);color:var(--color-text);font:inherit;cursor:pointer;
 }
-#dayDetailScreen .lnGC6DayHeader .dayDetailBackArrow {transform:none;flex:none}
-#dayDetailScreen .lnGC6DayArrow {
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  width:40px;
-  height:44px;
-  min-width:0;
-  padding:0;
-  border:1px solid var(--color-border);
-  border-radius:12px;
-  background:var(--color-surface);
-  color:var(--color-text);
-  font:inherit;
-  cursor:pointer;
-}
-#dayDetailScreen .lnGC6DayArrow .lubaActionIcon {font-size:1.35rem}
-@media(max-width:360px) {
-  #dayDetailScreen .dayDetailHeader.lnGC6DayHeader {
-    grid-template-columns:36px minmax(0,1fr) 36px 44px;
-    gap:4px;
-  }
-  #dayDetailScreen .lnGC6DayArrow {width:36px}
-  #dayDetailScreen .lnGC6DayHeader #dayDetailBackButton {font-size:.92rem}
+#dayDetailScreen .lnGC6DayHeader #dayDetailAddTaskButton{color:var(--color-accent)}
+#dayDetailScreen .lnGC6DayArrow .lubaActionIcon{font-size:1.35rem}
+@media(max-width:360px){
+  #dayDetailScreen .dayDetailHeader.lnGC6DayHeader{--ln-gc7-day-button:40px;gap:4px}
+  #dayDetailScreen .lnGC6DayHeader #dayDetailTitle{font-size:.92rem}
 }

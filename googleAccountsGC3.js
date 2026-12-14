@@ -100,6 +100,7 @@
     const saveButton=button(save,()=>void run(async n=>{
       if(n!==g)return;
       await api(n,action,{accountId,ids:checkedIds(block)});
+      if(valid(n))window.dispatchEvent(new Event('lubanote:google-sources-changed'));
       if(valid(n))status.textContent=tr('Výběr uložen na serveru.','Selection saved on the server.');
     }));
     block.append(saveButton);container.append(block);
@@ -128,6 +129,7 @@
           button(tr('Potvrdit odpojení','Confirm disconnect'),()=>void run(async n=>{
             if(n!==g)return;
             await api(n,'disconnect',{accountId:a.google_sub});
+            if(valid(n))window.dispatchEvent(new Event('lubanote:google-sources-changed'));
             if(valid(n)){card.remove();status.textContent=tr('Účet odpojen. Obnov seznam účtů.','Account disconnected. Refresh the list.');}
           })));
         details.prepend(confirm);

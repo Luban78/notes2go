@@ -124,8 +124,8 @@ async function readEvents(uid:string,sub:string,body:any){
   const p=new URLSearchParams({maxResults:'250',singleEvents:'true',showDeleted:'false',orderBy:'startTime',timeMin:new Date(min).toISOString(),timeMax:new Date(max).toISOString()});
   const next=pageToken(body);if(next)p.set('pageToken',next);
   const d=await google('https://www.googleapis.com/calendar/v3/calendars/'+eq(id)+'/events?'+p,access);
-  const items=(d.items||[]).filter((e:any)=>typeof e.id==='string'&&e.status!=='cancelled'&&e.start&&e.end).map((e:any)=>({
-    id:e.id,title:String(e.summary||''),start:e.start,end:e.end,updated:e.updated||null,status:e.status||null,
+  const items=(d.items||[]).filter((e:any)=>typeof e.id==='string'&&e.status!=='cancelled'&&e.eventType!=='workingLocation'&&e.start&&e.end).map((e:any)=>({
+    id:e.id,title:String(e.summary||''),start:e.start,end:e.end,updated:e.updated||null,status:e.status||null,eventType:e.eventType||'default',
     recurringEventId:e.recurringEventId||null,originalStartTime:e.originalStartTime||null,
     reminders:e.reminders?.useDefault===true?{useDefault:true,overrides:d.defaultReminders||[]}:{useDefault:false,overrides:e.reminders?.overrides||[]}
   }));

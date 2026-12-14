@@ -31,7 +31,7 @@
     for(const r of records){
       const e=r.data;
       if(r.kind==='event'){
-        if(e.status==='cancelled')continue;
+        if(e.status==='cancelled'||e.eventType==='workingLocation')continue;
         const timing=eventForDay(e,key);if(!timing)continue;
         result.push({...timing,id:r.id,text:e.title||'',sourceType:'google-event',account:r.account,source:r.source,completed:false});
       }else if(r.kind==='task'&&e.dueDate===key&&e.status!=='completed'){
@@ -62,7 +62,7 @@
   const tr=(c,e)=>cs()?c:e;
   const active=()=>!screen.hidden||!detail.hidden;
   let generation=0,controller=null,ownerId='',records=[],loadedKey='',requestKey='',state='idle',sourceCount=0;
-  let clientRef=null,subscription=null,refreshQueued=false;
+  let clientRef=null,subscription=null,lastAttempt=0;
   const bars=[];
   function make(tag,text,cls){const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;}
   for(const anchor of [document.getElementById('calendarDayItems'),document.getElementById('dayDetailItems')]){
@@ -76,7 +76,7 @@
     let text='';
     switch(state){
       case 'loading':text=tr('Google · Načítám…','Google · Loading…');break;
-      case 'ready':text=sourceCount?tr('Google · Načteno','Google · Loaded'):tr('Google · Žádné vybrané zdroje','Google · No sources selected');break;
+      case 'ready':break;
       case 'offline':text=tr('Google · Offline, data nejsou dostupná','Google · Offline, data unavailable');break;
       case 'auth':text=tr('Google · Je potřeba přihlášení do LubaNote','Google · Sign into LubaNote');break;
       case 'backend':text=tr('Google · Dostupné na LubaServeru PROD','Google · Available on LubaServer PROD');break;
@@ -84,7 +84,7 @@
       case 'error':text=tr('Google · Načtení se nezdařilo, zkus obnovit','Google · Could not load, try refresh');break;
     }
     for(const {bar,label,refresh} of bars){
-      bar.hidden=!text;label.textContent=text;refresh.textContent=tr('Obnovit Google','Refresh Google');refresh.disabled=state==='loading';
+      bar.hidden=!text;label.textContent=text;refresh.textContent=tr('Zkusit znovu','Retry');refresh.hidden=!['error','reconnect','offline','auth'].includes(state);refresh.disabled=state==='loading';
     }
   }
   function redraw(){
@@ -126,7 +126,7 @@
       subscription?.unsubscribe?.();clientRef=c;
       subscription=c.auth.onAuthStateChange?.((event,s)=>{
         if(event==='SIGNED_OUT'||(ownerId&&s?.user?.id!==ownerId)){
-          invalidate();state='auth';redraw();
+          invalidate();state='auth';if(active())requestKey=currentRange().key;redraw();
         }
       })?.data?.subscription;
     }
@@ -197,14 +197,17 @@
   function ensure(force=false){
     if(!active())return;
     const range=currentRange();
-    if(!force&&requestKey===range.key)return;
-    invalidate();requestKey=range.key;state='loading';controller=new AbortController();
+    if(requestKey===range.key&&(!force||state==='loading'))return;
+    if(force&&loadedKey===range.key&&state==='ready'&&confirmed()){
+      generation++;controller?.abort();
+    }else invalidate();
+    requestKey=range.key;state='loading';controller=new AbortController();lastAttempt=Date.now();
     const g=generation;status();
     // renderCalendar invokes ensure at its end; defer redraw to avoid recursion.
     queueMicrotask(()=>{if(g===generation){redraw();void load(g,range);}});
   }
   function itemsForDay(key){
-    if(!active()||!confirmed()||state!=='ready'||loadedKey!==currentRange().key)return [];
+    if(!active()||!confirmed()||!['ready','loading'].includes(state)||loadedKey!==currentRange().key)return [];
     return project(records,key);
   }
   // GC5: independent layout, not a child of the native three-column swipe grid.
@@ -243,11 +246,26 @@
     const label=item.timeKind==='allDay'?tr('Celý den','All day'):item.timeKind==='dateOnly'?tr('Bez času','No time'):item.timeKind==='continues'?tr('Pokračuje','Continues'):item.startTime||'';
     time.append(make('span',label,'lnGC5Start'));
     if(item.endTime&&item.timeKind!=='allDay'){
-      time.append(make('small','– '+item.endTime,'lnGC5End'));
+      time.append(make('span',item.endTime,'lnGC5End'));
     }
     // Account remains available as accessible context / hover, not repeated in visible rows.
     row.title=type+(item.account?' · '+item.account:'');
-    row.append(time,title,sourceIcon(task,type));
+    const actions=make('div','','lnGC7Actions');
+    actions.append(sourceIcon(task,type));
+    const menu=make('button','','calendarAgendaMenu lubaIconOnlyButton lnGC7Menu');
+    menu.type='button';
+    menu.setAttribute('aria-label',tr('Podrobnosti Google položky','Google item details'));
+    menu.textContent='⋮';
+    window.LubaNoteIcons?.nastavJenIkonu?.(menu,'vice',['calendarAgendaMenuIcon']);
+    menu.addEventListener('click',()=>{
+      if(!itemsForDay(dayKey(calendarSelectedDay)).some(x=>x.id===item.id))return;
+      window.otevriVyberovyModal?.({
+        nadpis:item.text||type,
+        popis:type+' · '+label+(item.endTime?' – '+item.endTime:'')+' · '+tr('Zatím pouze čtení. Úpravy a připomínky budou doplněny později.','Read-only for now. Editing and reminders will be added later.'),
+        moznosti:[{hodnota:'close',popisek:tr('Zavřít','Close')}]
+      });
+    });
+    actions.append(menu);row.append(time,title,actions);
     target.append(row);
   }
   let wasActive=active();
@@ -256,10 +274,17 @@
     if(visible)ensure();else invalidate();
   });
   for(const node of [screen,detail])observer.observe(node,{attributes:true,attributeFilter:['hidden']});
-  window.addEventListener('lubanote:auth-required',()=>{invalidate();state='auth';redraw();});
+  window.addEventListener('lubanote:auth-required',()=>{invalidate();state='auth';if(active())requestKey=currentRange().key;redraw();});
   window.addEventListener('lubanote:account-active',()=>{invalidate();if(active())ensure();});
   window.addEventListener('offline',()=>{invalidate();state='offline';if(active()){requestKey=currentRange().key;redraw();}});
   window.addEventListener('online',()=>{if(active())ensure(true);});
+  window.addEventListener('lubanote:google-sources-changed',()=>{invalidate();if(active())ensure();});
+  function refreshIfDue(){
+    if(active()&&!document.hidden&&navigator.onLine&&confirmed()&&state!=='loading'&&Date.now()-lastAttempt>=60000)ensure(true);
+  }
+  document.addEventListener('visibilitychange',refreshIfDue);
+  window.addEventListener('focus',refreshIfDue);
+  setInterval(refreshIfDue,5*60000);
   window.addEventListener('lubanote:language-change',status);
   window.LubaNoteGooglePlanGC4=Object.freeze({ensure,itemsForDay,hasDay:key=>itemsForDay(key).length>0,renderRow});
   if(active())ensure();
