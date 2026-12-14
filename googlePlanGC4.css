@@ -1,0 +1,12 @@
+/* Google read-only rows only, no global Planner style changes. */
+.lnGC4Status{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 2px;color:var(--color-text-secondary);font-size:.8rem}
+.lnGC4Status[hidden]{display:none!important}
+.lnGC4Refresh{border:1px solid var(--color-border);border-radius:9px;padding:8px 10px;background:var(--color-surface);color:var(--color-text);font:inherit;min-height:36px}
+.lnGC4Refresh:disabled{opacity:.55}
+.calendarAgendaItem.lnGC4Row{cursor:default}
+.lnGC4Row .calendarAgendaSwipeContent{display:flex;align-items:center;gap:10px}
+.lnGC4Row .calendarAgendaText{flex:1;min-width:0}
+.lnGC4Row .lnGC4Time{min-width:65px;font-size:.85em;white-space:normal}
+.lnGC4End{display:block;font-size:.78em;color:var(--color-text-secondary)}
+.lnGC4Origin{font-size:.75rem;font-weight:650;color:var(--color-accent);overflow-wrap:anywhere}
+.lnGC4Account{color:var(--color-text-secondary);font-size:.72rem;overflow-wrap:anywhere;margin-top:3px}

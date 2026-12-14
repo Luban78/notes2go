@@ -748,7 +748,7 @@ function renderCalendar() {
             item,
             dateKey
           )
-      );
+      ) || window.LubaNoteGooglePlanGC4?.hasDay(dateKey) === true;
 
     if (hasItems) {
       button.classList.add("hasItems");
@@ -792,6 +792,7 @@ function renderCalendar() {
   ) {
     renderCalendarItems(dayDetailItems);
   }
+  window.LubaNoteGooglePlanGC4?.ensure();
 }
 
 
@@ -845,7 +846,7 @@ function renderCalendarItems(targetElement) {
   };
 
   const items =
-    loadCalendarItems()
+    [...loadCalendarItems(), ...(window.LubaNoteGooglePlanGC4?.itemsForDay(dateKey) || [])]
       .filter(
         item =>
           jePolozkaProDatum(
@@ -877,6 +878,11 @@ function renderCalendarItems(targetElement) {
   }
 
   items.forEach((item) => {
+    // GC4: external items never enter native reminder/editor/swipe handlers.
+    if (item.sourceType === 'google-event' || item.sourceType === 'google-task') {
+      window.LubaNoteGooglePlanGC4?.renderRow(targetElement,item);
+      return;
+    }
     const row =
       document.createElement("div");
 
