@@ -878,7 +878,7 @@ function renderCalendarItems(targetElement) {
       document.createElement("div");
 
     row.className =
-      "calendarAgendaItem";
+      "calendarAgendaItem lnGC9Native";
 
     if (item.completed === true) {
       row.classList.add("completed");
@@ -906,52 +906,12 @@ function renderCalendarItems(targetElement) {
       document.createElement("div");
 
     text.className =
-      "calendarAgendaText";
+      "calendarAgendaText lnGC8Body";
 
-    const meta =
-      document.createElement("div");
-
-    meta.className =
-      "calendarAgendaMeta";
-
-    const sourceNote =
-      noteById.get(item.sourceNoteId) || null;
-
-    const areaIcon =
-      window.LubaNoteIcons?.vytvorHostitele?.(
-        sourceNote?.area === "work"
-          ? "prace"
-          : "soukrome",
-        ["calendarAgendaMetaIcon", "calendarAgendaAreaIcon"]
-      );
-
-    if (areaIcon) {
-      meta.append(areaIcon);
-    }
-
-    /*
-     * Typ položky je nyní pouze v metadatech.
-     * Samostatný úkol používá kolečko s fajfkou (ikona `ukol`),
-     * aby se nepletl s poznámkou ani s TODO checkboxem v editoru.
-     */
-    const typovaIkona =
-      window.LubaNoteIcons?.vytvorHostitele?.(
-        jeCelaPoznamka
-          ? "poznamky"
-          : "ukol",
-        [
-          "calendarAgendaMetaIcon",
-          "calendarAgendaTypeIcon",
-          jeCelaPoznamka
-            ? "calendarAgendaTypeNote"
-            : "calendarAgendaTypeTask"
-        ]
-      );
-
-    if (typovaIkona) {
-      meta.append(typovaIkona);
-    }
-
+    // GC9: textual metadata replaces decorative source/type icons in Planner only.
+    const cs = /^(cs|sk)/i.test(window.LubaNoteI18n?.ziskejLocale?.() || document.documentElement.lang || "cs");
+    const tr = (cz, en) => cs ? cz : en;
+    const sourceNote = noteById.get(item.sourceNoteId) || null;
     const maPripominku =
       item.sourceType === "recurring-note" ||
       item.sourceType === "reminder" ||
@@ -959,40 +919,26 @@ function renderCalendarItems(targetElement) {
         ? item.reminder === true
         : window.LubaNoteReminders
             ?.jePlanovanaPripominkaZapnuta?.(item) === true;
-
-    if (maPripominku) {
-      const bellIcon =
-        window.LubaNoteIcons?.vytvorHostitele?.(
-          "zvonek",
-          ["calendarAgendaMetaIcon", "calendarAgendaReminderIcon"]
-        );
-
-      if (bellIcon) {
-        meta.append(bellIcon);
-      }
-    }
-
-    if (item.sourceType === "recurring-note") {
-      const repeatIcon =
-        window.LubaNoteIcons?.vytvorHostitele?.(
-          "opakovat",
-          ["calendarAgendaMetaIcon", "calendarAgendaRepeatIcon"]
-        );
-
-      if (repeatIcon) {
-        meta.append(repeatIcon);
-      }
-    }
+    const typ = item.sourceType === "recurring-note" ? tr("Opakování", "Recurring")
+      : item.sourceType === "reminder" ? tr("Připomínka", "Reminder")
+      : jeCelaPoznamka ? tr("Poznámka", "Note") : tr("Úkol", "Task");
+    const meta = document.createElement("div");
+    meta.className = "lnGC8Meta lnGC9NativeMeta";
+    meta.textContent = ["LubaNote", typ,
+      maPripominku && item.sourceType !== "reminder" ? tr("Připomínka", "Reminder") : "",
+      item.completed === true ? tr("Hotovo", "Done") : ""
+    ].filter(Boolean).join(" · ");
+    if (sourceNote) meta.title = sourceNote.area === "work" ? tr("Pracovní", "Work") : tr("Soukromé", "Personal");
 
     const title =
       document.createElement("div");
 
     title.className =
-      "calendarAgendaTitle";
+      "calendarAgendaTitle lnGC5Title";
     title.textContent = item.text || "Bez názvu";
     title.title = item.text || "Bez názvu";
 
-    text.append(meta, title);
+    text.append(title, meta);
 
     const menuButton =
       document.createElement("button");
@@ -1034,7 +980,10 @@ function renderCalendarItems(targetElement) {
        Swipe engine tak neposouvá čas, text a menu jako tři samostatné vrstvy. */
     const swipeContent = document.createElement("div");
     swipeContent.className = "calendarAgendaSwipeContent";
-    swipeContent.append(time, text, menuButton);
+    const card = document.createElement("div");
+    card.className = "lnGC8Card lnGC9NativeCard";
+    card.append(text, menuButton);
+    swipeContent.append(time, card);
     row.append(swipeContent);
 
     window.LubaNoteSwipe?.pridejHotovo?.(

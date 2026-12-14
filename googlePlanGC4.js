@@ -224,11 +224,11 @@
     if(task)card.classList.add('lnGC8Task');
     const body=make('div','','lnGC8Body');
     const meta=make('div','','lnGC8Meta');
+    meta.append(make('span',task?tr('Google Tasks','Google Tasks'):tr('Google Kalendář','Google Calendar'),'lnGC8Provider'));
     if(item.endTime&&item.timeKind!=='allDay'){
-      meta.append(make('span',tr('do ','until ')+item.endTime,'lnGC8End'));
       meta.append(make('span','·','lnGC8Dot'));
+      meta.append(make('span',tr('do ','until ')+item.endTime,'lnGC8End'));
     }
-    meta.append(make('span',task?tr('Google Úkol','Google Task'):'Google','lnGC8Provider'));
     body.append(title,meta);
     // Account remains available as accessible context / hover, not repeated in visible rows.
     row.title=type+(item.account?' · '+item.account:'');

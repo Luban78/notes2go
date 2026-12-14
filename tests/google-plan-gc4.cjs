@@ -29,7 +29,7 @@ test('page traversal and refusal of partial result',async()=>{
  await assert.rejects(allPages(async token=>{if(token)throw Error('failed');return {items:[1],nextPageToken:'next'};}),/failed/);
 });
 
-test('GC8 timeline uses start gutter, card title and end metadata; native rows keep swipe menu',()=>{
+test('GC9 timeline uses start gutter and card metadata; native rows keep swipe menu',()=>{
  const fs=require('node:fs'),path=require('node:path');
  const js=fs.readFileSync(path.join(__dirname,'../googlePlanGC4.js'),'utf8');
  const css=fs.readFileSync(path.join(__dirname,'../googlePlanGC4.css'),'utf8');
@@ -44,8 +44,10 @@ test('GC8 timeline uses start gutter, card title and end metadata; native rows k
  assert.match(css,/#calendarDayItems > \.calendarAgendaItem\.lnGC8Row,/);
  assert.match(css,/#dayDetailItems > \.calendarAgendaItem\.lnGC8Row/);
  assert.match(css,/grid-template-columns:var\(--ln-gc8-time\) minmax\(0,1fr\)!important/);
- assert.match(css,/#dayDetailItems > \.calendarAgendaItem > \.calendarAgendaSwipeContent/);
- assert.match(css,/grid-template-columns:var\(--ln-gc8-time\) minmax\(0,1fr\) var\(--ln-gc8-action\)!important/);
+ assert.match(css,/#dayDetailItems > \.calendarAgendaItem\.lnGC9Native > \.calendarAgendaSwipeContent/);
+ assert.match(css,/align-items:stretch!important/);
+ assert.match(css,/\.calendarAgendaTime::before/);
+ assert.match(css,/\.calendarAgendaTime::after/);
  assert.match(css,/\.lnGC8Card\.lnGC8Task/);
 });
 
@@ -81,4 +83,23 @@ test('GC7 successful status is hidden, refresh is foreground only and source cha
  assert.match(s,/bar\.hidden=!text/);
  assert.match(s,/active\(\)&&!document\.hidden&&navigator\.onLine/);
  assert.match(s,/lubanote:google-sources-changed/);
+});
+
+test('GC9 native cards preserve swipe block, action handler, completion state and use textual metadata',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const source=fs.readFileSync(path.join(__dirname,'../calendar.js'),'utf8');
+ const r=source.slice(source.indexOf('function renderCalendarItems('),source.indexOf('function renderCalendarAgenda('));
+ assert.match(r,/calendarAgendaItem lnGC9Native/);
+ assert.match(r,/lnGC8Card lnGC9NativeCard/);
+ assert.match(r,/card\.append\(text, menuButton\)/);
+ assert.match(r,/swipeContent\.append\(time, card\)/);
+ assert.match(r,/row\.append\(swipeContent\)/);
+ assert.match(r,/LubaNoteSwipe\?\.pridejHotovo/);
+ assert.match(r,/otevriMenuPlanovace/);
+ assert.match(r,/prepniDokonceniPolozkyGestem/);
+ assert.match(r,/otevriSmazaniPolozkyGestem/);
+ assert.match(r,/openTaskEditorById/);
+ assert.match(r,/row\.classList\.add\("completed"\)/);
+ assert.match(r,/meta\.textContent = \["LubaNote", typ,/);
+ assert.doesNotMatch(r,/vytvorHostitele|calendarAgendaMetaIcon/);
 });
