@@ -20,6 +20,25 @@ final class LubaNoteNotificationPolicy699DCW {
     merged.addAll(tracked);
     return new ArrayList<>(merged);
   }
+  // Only entries with a verified recurring-note identity can be superseded.
+  // A freshly delivered alert wins so its first notification is never suppressed.
+  static List<Integer> superseded(java.util.Map<Integer,String> groups,
+      java.util.Map<Integer,Long> times,int fresh) {
+    java.util.Map<String,Integer> keep=new java.util.HashMap<>();
+    for(java.util.Map.Entry<Integer,String> entry:groups.entrySet()) {
+      int id=entry.getKey();
+      String group=entry.getValue();
+      if(group==null || group.isEmpty()) continue;
+      Integer previous=keep.get(group);
+      if(previous==null || id==fresh || (previous!=fresh &&
+          times.get(id)>times.get(previous))) keep.put(group,id);
+    }
+    List<Integer> out=new ArrayList<>();
+    for(java.util.Map.Entry<Integer,String> entry:groups.entrySet())
+      if(entry.getValue()!=null && !entry.getValue().isEmpty() &&
+          !entry.getKey().equals(keep.get(entry.getValue()))) out.add(entry.getKey());
+    return out;
+  }
   static int hiddenCount(int total,int visible) {
     return Math.max(0,total-visible);
   }

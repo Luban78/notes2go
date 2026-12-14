@@ -109,8 +109,53 @@ public final class LubaNoteNotificationQueue699DCW {
     List<Integer> order=LubaNoteNotificationPolicy699DCW.prependMissing(
       new ArrayList<>(recovered.keySet()),new ArrayList<>(rows.keySet()));
     LinkedHashMap<Integer,JSONObject> merged=new LinkedHashMap<>();
-    for(int id:order) merged.put(id,rows.containsKey(id)?rows.get(id):recovered.get(id));
+    for(int id:order) {
+      JSONObject row=rows.containsKey(id)?rows.get(id):recovered.get(id);
+      JSONObject proof=recovered.get(id);
+      if(proof!=null && proof.optBoolean("recurring",false) &&
+          "remote".equals(row.optString("route"))) {
+        try {row.put("recurring",true);} catch(Exception ignored) {}
+      }
+      merged.put(id,row);
+    }
     rows.clear();rows.putAll(merged);
+  }
+  private static String recurringGroup(JSONObject row) {
+    if("remote".equals(row.optString("route")) && row.optBoolean("recurring",false))
+      return row.optString("noteId","");
+    JSONObject extra=row.optJSONObject("extra");
+    if(extra!=null && "note".equals(extra.optString("lubanoteType")) &&
+        extra.optBoolean("recurring",false)) return extra.optString("taskId","");
+    return "";
+  }
+  // Persist the replacement before removing old system alerts. Keep native
+  // delivered history and future alarms untouched; retire only old sticky IDs
+  // for a verified repeat. An unknown or Planner occurrence is never retired.
+  private static boolean persistCurrent(Context c,NotificationManager nm,
+      LinkedHashMap<Integer,JSONObject> rows,int fresh) {
+    Map<Integer,String> groups=new LinkedHashMap<>();
+    Map<Integer,Long> times=new HashMap<>();
+    for(JSONObject row:rows.values()) {
+      int id=row.optInt("id");
+      groups.put(id,recurringGroup(row));
+      times.put(id,row.optLong("at"));
+    }
+    List<Integer> obsolete=LubaNoteNotificationPolicy699DCW.superseded(groups,times,fresh);
+    if(obsolete.isEmpty()) return save(c,rows);
+    LinkedHashMap<Integer,JSONObject> current=new LinkedHashMap<>(rows);
+    for(int id:obsolete) current.remove(id);
+    if(!save(c,current)) return false;
+    SharedPreferences.Editor sticky=c.getSharedPreferences(
+      "lubanote_sticky_notifications_683au",Context.MODE_PRIVATE).edit();
+    for(int id:obsolete) sticky.remove("n_"+id);
+    if(!sticky.commit()) {
+      // Do not cancel any displayed reminder when durable retirement fails.
+      save(c,rows);
+      return false;
+    }
+    rows.clear();rows.putAll(current);
+    for(int id:obsolete) {nm.cancel(id);titles.remove(id);}
+    return true;
   }
   private static int other(LinkedHashMap<Integer,JSONObject> rows,StatusBarNotification[] active) {
     int n=0;
@@ -173,11 +218,14 @@ public final class LubaNoteNotificationQueue699DCW {
         NotificationManager.IMPORTANCE_LOW);
       ch.setSound(null,null); ch.enableVibration(false); nm.createNotificationChannel(ch);
     }
-    Intent i=new Intent(c,LubaNoteReminderQueueActivity699DCW.class);
+    Intent i=new Intent(c,MainActivity.class)
+      .setAction("cz.luban.notes2go.OPEN_DELIVERED_QUEUE_699DCW3")
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
     PendingIntent tap=PendingIntent.getActivity(c,SUMMARY,i,
       PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
     android.os.Bundle metadata=new android.os.Bundle();
     metadata.putInt(SUMMARY_TOTAL,total);
+    metadata.putInt("queueUiVersion",3);
     return new NotificationCompat.Builder(c,SUMMARY_CHANNEL)
       .setSmallIcon(R.drawable.ic_stat_lubanote).setContentTitle("Nevyřízené připomínky: "+total)
       .setContentText("Další v seznamu: "+hidden+" – klepnutím zobrazíš všechny.")
@@ -197,13 +245,14 @@ public final class LubaNoteNotificationQueue699DCW {
       LinkedHashMap<Integer,JSONObject> rows,List<Integer> wanted,StatusBarNotification[] active,
       int posted,int force) {
     Set<Integer> present=new HashSet<>();
-    int oldSummary=-1,oldTotal=-1;
+    int oldSummary=-1,oldTotal=-1,oldUi=-1;
     for(StatusBarNotification s:active) {
       if(s.getTag()!=null) continue;
       present.add(s.getId());
       if(s.getId()==SUMMARY) {
         oldSummary=s.getNotification().number;
         oldTotal=s.getNotification().extras.getInt(SUMMARY_TOTAL,-1);
+        oldUi=s.getNotification().extras.getInt("queueUiVersion",0);
       }
     }
     if(posted>0) present.add(posted);
@@ -215,7 +264,7 @@ public final class LubaNoteNotificationQueue699DCW {
     if(hidden==0) {
       if(oldSummary>=0) nm.cancel(SUMMARY);
     } else if(other(rows,active)+wanted.size()+1<=9 &&
-        (hidden!=oldSummary || rows.size()!=oldTotal || force==SUMMARY)) {
+        (hidden!=oldSummary || rows.size()!=oldTotal || oldUi!=3 || force==SUMMARY)) {
       // Only a silent projection, never a new alert or an AlarmManager operation.
       nm.notify(SUMMARY,summary(c,rows.size(),hidden));
     }
@@ -235,7 +284,8 @@ public final class LubaNoteNotificationQueue699DCW {
         recoverHidden(c,rows);
         // Same ID is a new delivery (not a swipe restore). Keep it newest.
         rows.remove(id); rows.put(id,row); rememberTitle(id,n);
-        if(!save(c,rows)) return false; // no eviction before durable storage
+        if(!persistCurrent(c,nm,rows,id)) return false; // durable before eviction
+        active=nm.getActiveNotifications();
         wanted=visible(rows,active);
         removeOverflow(nm,rows,wanted,active);
         n.deleteIntent=dismiss(c,id);
@@ -258,9 +308,12 @@ public final class LubaNoteNotificationQueue699DCW {
       return post(c,id,n,localRow(id,n.when,payload));
     } catch(Exception e) {return false;}
   }
-  static boolean postRemote(Context c,int id,Notification n,String note,long at) {
-    try {return post(c,id,n,remoteRow(id,at,note));}
-    catch(Exception e) {return false;}
+  static boolean postRemote(Context c,int id,Notification n,String note,long at,boolean recurring) {
+    try {
+      JSONObject row=remoteRow(id,at,note);
+      if(recurring) row.put("recurring",true);
+      return post(c,id,n,row);
+    } catch(Exception e) {return false;}
   }
   private static void reconcile(Context c,int force) throws Exception {
     NotificationManager nm=manager(c);
@@ -269,7 +322,8 @@ public final class LubaNoteNotificationQueue699DCW {
     StatusBarNotification[] active=nm.getActiveNotifications();
     adopt(c,rows,active);
     recoverHidden(c,rows);
-    if(!save(c,rows)) return;
+    if(!persistCurrent(c,nm,rows,0)) return;
+    active=nm.getActiveNotifications();
     List<Integer> wanted=visible(rows,active);
     removeOverflow(nm,rows,wanted,active);
     finishProjection(c,nm,rows,wanted,active,0,force);
@@ -352,7 +406,7 @@ public final class LubaNoteNotificationQueue699DCW {
   // Read-only: never migrate, restore or post notifications from diagnostics.
   static String diagnosticReport(Context c) {
     synchronized(LubaNoteRemoteAlarm692O.class) {
-      StringBuilder out=new StringBuilder("DELIVERED QUEUE / 699D-CW2\n");
+      StringBuilder out=new StringBuilder("DELIVERED QUEUE / 699D-CW3\n");
       try {
         NotificationManager nm=manager(c);
         if(nm==null || Build.VERSION.SDK_INT<26) return out.append("queueUnavailable\n").toString();
@@ -384,7 +438,15 @@ public final class LubaNoteNotificationQueue699DCW {
         int missing=0,unexpected=0;
         for(int id:wanted) if(!shown.contains(id)) missing++;
         for(int id:shown) if(!wanted.contains(id)) unexpected++;
-        out.append("queueTotal=").append(rows.size()).append("\n")
+        Map<Integer,String> groups=new LinkedHashMap<>();
+        Map<Integer,Long> times=new HashMap<>();
+        for(JSONObject row:rows.values()) {
+          groups.put(row.optInt("id"),recurringGroup(row));
+          times.put(row.optInt("id"),row.optLong("at"));
+        }
+        out.append("queueRecurringSupersededPending=")
+          .append(LubaNoteNotificationPolicy699DCW.superseded(groups,times,0).size()).append("\n")
+          .append("queueTotal=").append(rows.size()).append("\n")
           .append("queueVisible=").append(shown.size()).append("\n")
           .append("queueExpectedVisible=").append(wanted.size()).append("\n")
           .append("queueHidden=").append(rows.size()-shown.size()).append("\n")

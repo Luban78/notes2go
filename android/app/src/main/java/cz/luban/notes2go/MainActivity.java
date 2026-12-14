@@ -187,6 +187,113 @@ public class MainActivity extends BridgeActivity {
     }
   }
 
+  // CW3: Show the queue inside the real LubaNote Activity, using the same
+  // live theme variables as the existing exit confirmation.
+  private Dialog frontaDialog699DCW3;
+  private void otevriFrontu699DCW3(Intent intent) {
+    if(intent==null || !"cz.luban.notes2go.OPEN_DELIVERED_QUEUE_699DCW3".equals(intent.getAction())) return;
+    intent.setAction(null);
+    if(isFinishing() || (frontaDialog699DCW3!=null && frontaDialog699DCW3.isShowing())) return;
+    LubaNoteNotificationQueue699DCW.restore(this);
+    java.util.List<org.json.JSONObject> rows=LubaNoteNotificationQueue699DCW.snapshot(this);
+    final int[] colors={Color.rgb(13,43,58),Color.rgb(250,252,255),
+      Color.rgb(177,199,212),Color.rgb(50,89,106),Color.rgb(29,182,197),Color.rgb(6,34,45)};
+    Dialog dialog=new Dialog(this);
+    frontaDialog699DCW3=dialog;
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+    LinearLayout root=new LinearLayout(this);
+    root.setOrientation(LinearLayout.VERTICAL);
+    root.setPadding(px699DBZ(18),px699DBZ(18),px699DBZ(18),px699DBZ(14));
+    TextView title=new TextView(this);
+    title.setText("Připomínky · "+rows.size());
+    title.setTextSize(21);title.setTypeface(null,Typeface.BOLD);
+    root.addView(title);
+    TextView hint=new TextView(this);
+    hint.setText("Nevyřízené připomínky · klepnutím otevřeš poznámku");
+    hint.setTextSize(13);hint.setPadding(0,px699DBZ(5),0,px699DBZ(12));
+    root.addView(hint);
+    android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+    scroll.setFillViewport(false);
+    LinearLayout list=new LinearLayout(this);
+    list.setOrientation(LinearLayout.VERTICAL);
+    scroll.addView(list);
+    int available=getResources().getDisplayMetrics().heightPixels;
+    int listHeight=Math.min(px699DBZ(440),Math.max(px699DBZ(70),available-px699DBZ(210)));
+    root.addView(scroll,new LinearLayout.LayoutParams(-1,listHeight));
+    java.util.List<LinearLayout> cards=new java.util.ArrayList<>();
+    java.util.List<TextView> names=new java.util.ArrayList<>(),dates=new java.util.ArrayList<>();
+    rows.sort((a,b)->Long.compare(b.optLong("at"),a.optLong("at")));
+    for(org.json.JSONObject row:rows) {
+      LinearLayout card=new LinearLayout(this);
+      card.setOrientation(LinearLayout.VERTICAL);
+      card.setPadding(px699DBZ(13),px699DBZ(10),px699DBZ(13),px699DBZ(10));
+      TextView name=new TextView(this);name.setText(row.optString("displayTitle","LubaNote"));
+      name.setTextSize(16);name.setTypeface(null,Typeface.BOLD);
+      TextView date=new TextView(this);
+      date.setText(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,
+        java.text.DateFormat.SHORT).format(new java.util.Date(row.optLong("at"))));
+      date.setTextSize(12);date.setPadding(0,px699DBZ(4),0,0);
+      card.addView(name);card.addView(date);
+      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+      lp.bottomMargin=px699DBZ(8);list.addView(card,lp);
+      card.setClickable(true);card.setFocusable(true);
+      card.setOnClickListener(v->{
+        try {
+          Intent open=LubaNoteNotificationQueue699DCW.openIntent(this,row);
+          dialog.dismiss();startActivity(open);
+        } catch(Exception ignored) {}
+      });
+      cards.add(card);names.add(name);dates.add(date);
+    }
+    if(rows.isEmpty()) {TextView empty=new TextView(this);
+      empty.setText("Žádné nevyřízené připomínky.");list.addView(empty);dates.add(empty);}
+    TextView close=new TextView(this);
+    close.setText("Zavřít");close.setGravity(Gravity.CENTER);close.setTextSize(16);
+    close.setTypeface(null,Typeface.BOLD);close.setClickable(true);close.setFocusable(true);
+    LinearLayout.LayoutParams closeLp=new LinearLayout.LayoutParams(-1,px699DBZ(44));
+    closeLp.topMargin=px699DBZ(10);root.addView(close,closeLp);
+    close.setOnClickListener(v->dialog.dismiss());
+    Runnable apply=()->{
+      root.setBackground(pozadi699DBZ(colors[0],colors[3],22f));
+      title.setTextColor(colors[1]);hint.setTextColor(colors[2]);
+      for(LinearLayout card:cards) card.setBackground(pozadi699DBZ(colors[0],colors[3],12f));
+      for(TextView name:names) name.setTextColor(colors[1]);
+      for(TextView date:dates) date.setTextColor(colors[2]);
+      close.setTextColor(colors[5]);close.setBackground(pozadi699DBZ(colors[4],colors[4],12f));
+    };
+    apply.run();
+    dialog.setContentView(root);
+    dialog.setOnDismissListener(d->{if(frontaDialog699DCW3==dialog) frontaDialog699DCW3=null;});
+    dialog.show();
+    Window window=dialog.getWindow();
+    if(window!=null) {
+      window.setBackgroundDrawableResource(android.R.color.transparent);
+      window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+      window.setDimAmount(.58f);
+      window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels-px699DBZ(24),
+        px699DBZ(480)),ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+    Runnable readTheme=()->{
+      if(!dialog.isShowing() || isFinishing() || getBridge()==null || getBridge().getWebView()==null) return;
+      try {
+        getBridge().getWebView().evaluateJavascript(
+          "(function(){const s=getComputedStyle(document.body);return JSON.stringify(["+
+          "'--color-surface','--color-text','--color-text-secondary','--color-border','--color-accent','--color-on-accent'"+
+          "].map(k=>s.getPropertyValue(k).trim()))})()",value->{
+            if(!dialog.isShowing() || isFinishing()) return;
+            try {
+              JSONArray palette=new JSONArray(String.valueOf(new JSONTokener(value).nextValue()));
+              for(int i=0;i<colors.length && i<palette.length();i++)
+                colors[i]=cssBarva699DBZ(palette.optString(i,""),colors[i]);
+              apply.run();
+            } catch(Exception ignored) {}
+          });
+      } catch(RuntimeException ignored) {}
+    };
+    readTheme.run();
+    new Handler(Looper.getMainLooper()).postDelayed(readTheme,1200);
+  }
+
   /* 685Q: Pouze RAM, nikdy soubor. Snímek celého okna z doby odchodu.
    * Overlay je pasivní (ViewOverlay), neblokuje dotyky ani WebView.
    * Zobrazujeme jen po delší pauze, odstranění má pevný timeout. */
@@ -738,6 +845,7 @@ public class MainActivity extends BridgeActivity {
     if (previousTap) intent.removeExtra("lubanote_remote_notification_tap_693G");
     boolean directTap=prijmiPriamyKlikPripominky699AB(intent);
     if (previousTap || directTap) predejKlikNaPripominku696X();
+    otevriFrontu699DCW3(intent);
   }
 
   @Override
@@ -793,6 +901,7 @@ public class MainActivity extends BridgeActivity {
     // Nevnucujeme dalsi invalidaci celeho povrchu.
     ohlasZivotniCyklus685F("685P_RESUME_NO_FORCED_INVALIDATE");
     spustKontroluSystemoveListy();
+    otevriFrontu699DCW3(getIntent());
   }
 
 

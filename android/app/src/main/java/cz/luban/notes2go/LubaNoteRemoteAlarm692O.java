@@ -197,12 +197,24 @@ final class LubaNoteRemoteAlarm692O {
         for(int i=0;i<delivered.length();i++) {
           long at=delivered.optLong(i,0L);
           if(at>0 && requestId(note,at)==notificationId)
-            return new JSONObject().put("id",notificationId).put("at",at)
-              .put("route","remote").put("noteId",note);
+            return deliveryRow699DCW3(row,note,at);
         }
       }
     } catch(Exception ignored) {}
     return null;
+  }
+
+  // Legacy deliveries have no per-occurrence recurrence bit. Match the exact
+  // calendar occurrence, not merely a note ID or its current recurring flag.
+  private static JSONObject deliveryRow699DCW3(JSONObject row,String note,long at) throws Exception {
+    JSONObject out=new JSONObject().put("id",requestId(note,at)).put("at",at)
+      .put("route","remote").put("noteId",note);
+    JSONObject rule=row.optJSONObject("recurringRule699W");
+    long base=row.optLong("recurringBaseAt699W",0L);
+    if(base>0 && at>1 && LubaNoteRecurrence699W.valid(rule) &&
+        LubaNoteRecurrence699W.next(base,rule,at-1)==at)
+      out.put("recurring",true);
+    return out;
   }
 
   // Recover only previously delivered, still registered occurrences. Never use
@@ -222,8 +234,7 @@ final class LubaNoteRemoteAlarm692O {
           int notificationId=requestId(note,at);
           if(at<=0 || at>System.currentTimeMillis() || notificationId<=0 ||
               !LubaNoteStickyPlugin.jeAktivni(ctx,notificationId)) continue;
-          out.add(new JSONObject().put("id",notificationId).put("at",at)
-            .put("route","remote").put("noteId",note));
+          out.add(deliveryRow699DCW3(row,note,at));
         }
       }
       out.sort(java.util.Comparator.comparingLong(row->row.optLong("at")));
@@ -999,6 +1010,8 @@ final class LubaNoteRemoteAlarm692O {
       return;
     }
 
+    final boolean recurringDelivery699DCW3=at==row.optLong("recurringNextAt699W",0L) &&
+      LubaNoteRecurrence699W.valid(row.optJSONObject("recurringRule699W"));
     try {
       JSONArray delivered=row.optJSONArray("delivered");
       if (delivered==null) delivered=new JSONArray();
@@ -1080,7 +1093,7 @@ final class LubaNoteRemoteAlarm692O {
         .setCategory(Notification.CATEGORY_REMINDER);
     if(Build.VERSION.SDK_INT<26) builder.setDefaults(Notification.DEFAULT_ALL);
     Notification first=builder.build();
-    if(!LubaNoteNotificationQueue699DCW.postRemote(ctx,requestId(id,at),first,id,at))
+    if(!LubaNoteNotificationQueue699DCW.postRemote(ctx,requestId(id,at),first,id,at,recurringDelivery699DCW3))
       manager.notify(requestId(id,at),first);
     diag692X(ctx,"REMOTE_NOTIFICATION_POSTED",id,at,"notificationId="+requestId(id,at));
     diag696Z(ctx,"POSTED",id,at,"notificationId="+requestId(id,at));

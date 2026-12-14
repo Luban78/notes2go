@@ -39,6 +39,18 @@ public final class NotificationPolicy699DCWTest {
         migrated.remove(Integer.valueOf(total));
       }
     }
-    System.out.println("699DCW2 policy PASS (migration, deduplication, 12-to-0 refill, selection, preservation, reserve)");
+    java.util.Map<Integer,String> groups=new java.util.LinkedHashMap<>();
+    java.util.Map<Integer,Long> times=new java.util.HashMap<>();
+    groups.put(1,"note-A");groups.put(2,"note-A");groups.put(3,"");
+    groups.put(4,"note-B");groups.put(5,"note-B");groups.put(6,"");
+    groups.put(7,"note-C");
+    for(int id:groups.keySet()) times.put(id,(long)id*1000);
+    eq(LubaNoteNotificationPolicy699DCW.superseded(groups,times,0),Arrays.asList(1,4));
+    eq(LubaNoteNotificationPolicy699DCW.superseded(groups,times,1),Arrays.asList(2,4));
+    groups.remove(1);groups.remove(4);
+    eq(LubaNoteNotificationPolicy699DCW.superseded(groups,times,0),Arrays.asList());
+    groups.remove(2);
+    eq(LubaNoteNotificationPolicy699DCW.superseded(groups,times,0),Arrays.asList());
+    System.out.println("699DCW3 policy PASS (recurrence identity, independent reminders, first alert, refill)");
   }
 }
