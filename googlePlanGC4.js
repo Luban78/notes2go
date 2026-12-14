@@ -207,22 +207,48 @@
     if(!active()||!confirmed()||state!=='ready'||loadedKey!==currentRange().key)return [];
     return project(records,key);
   }
-  function renderRow(target,item){
-    const row=make('div','','calendarAgendaItem lnGC4Row');
-    const content=make('div','','calendarAgendaSwipeContent');
-    const time=make('div','','calendarAgendaTime lnGC4Time');
-    const text=make('div','','calendarAgendaText');
-    const meta=make('div','','calendarAgendaMeta lnGC4Meta');
-    const type=item.sourceType==='google-event'?tr('Google Kalendář','Google Calendar'):tr('Google Úkol','Google Task');
-    meta.append(make('span',type,'lnGC4Origin'));
-    const title=make('div',item.text||tr('Bez názvu','Untitled'),'calendarAgendaTitle');
-    title.title=title.textContent;
-    const account=make('div',item.account,'lnGC4Account');
-    time.textContent=item.timeKind==='allDay'?tr('Celý den','All day'):item.timeKind==='dateOnly'?tr('Bez času','No time'):item.timeKind==='continues'?tr('Pokračuje','Continues'):item.startTime||'';
-    if(item.endTime&&item.timeKind!=='allDay'){
-      time.append(make('small','– '+item.endTime,'lnGC4End'));
+  // GC5: independent layout, not a child of the native three-column swipe grid.
+  function sourceIcon(task,type){
+    const ns='http://www.w3.org/2000/svg';
+    const icon=document.createElementNS(ns,'svg');
+    icon.setAttribute('viewBox','0 0 24 24');
+    icon.setAttribute('class','lnGC5SourceIcon');
+    icon.setAttribute('aria-hidden','true');
+    const path=(d,fill)=>{
+      const p=document.createElementNS(ns,'path');p.setAttribute('d',d);p.setAttribute('fill',fill);icon.append(p);
+    };
+    if(task){
+      path('M12 2a10 10 0 1 0 10 10 10 10 0 0 0-10-10Z','#4285F4');
+      const check=document.createElementNS(ns,'path');
+      check.setAttribute('d','m7 12 3.2 3.2L17 8.5');
+      check.setAttribute('fill','none');check.setAttribute('stroke','#fff');
+      check.setAttribute('stroke-width','2.3');check.setAttribute('stroke-linecap','round');check.setAttribute('stroke-linejoin','round');icon.append(check);
+    }else{
+      path('M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.8 3-4.3 3-7.3z','#4285F4');
+      path('M12 22c2.7 0 5-1 6.6-2.5l-3.2-2.5c-.9.6-2 .9-3.4.9-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22z','#34A853');
+      path('M6.4 13.8a6 6 0 0 1 0-3.6V7.6H3.1a10 10 0 0 0 0 8.8z','#FBBC05');
+      path('M12 6.1c1.5 0 2.8.5 3.9 1.5l2.9-2.9A9.6 9.6 0 0 0 12 2a10 10 0 0 0-8.9 5.6l3.3 2.6C7.2 7.9 9.4 6.1 12 6.1z','#EA4335');
     }
-    text.append(meta,title,account);content.append(time,text);row.append(content);target.append(row);
+    const host=make('span','','lnGC5Source');
+    host.setAttribute('role','img');host.setAttribute('aria-label',type);
+    host.title=type;host.append(icon);return host;
+  }
+  function renderRow(target,item){
+    const row=make('div','','calendarAgendaItem lnGC4Row lnGC5Row');
+    const time=make('div','','lnGC5Time');
+    const task=item.sourceType==='google-task';
+    const type=task?tr('Google Úkol','Google Task'):tr('Google Kalendář','Google Calendar');
+    const title=make('div',item.text||tr('Bez názvu','Untitled'),'lnGC5Title');
+    title.title=title.textContent;
+    const label=item.timeKind==='allDay'?tr('Celý den','All day'):item.timeKind==='dateOnly'?tr('Bez času','No time'):item.timeKind==='continues'?tr('Pokračuje','Continues'):item.startTime||'';
+    time.append(make('span',label,'lnGC5Start'));
+    if(item.endTime&&item.timeKind!=='allDay'){
+      time.append(make('small','– '+item.endTime,'lnGC5End'));
+    }
+    // Account remains available as accessible context / hover, not repeated in visible rows.
+    row.title=type+(item.account?' · '+item.account:'');
+    row.append(time,sourceIcon(task,type),title);
+    target.append(row);
   }
   let wasActive=active();
   const observer=new MutationObserver(()=>{

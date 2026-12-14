@@ -3,10 +3,71 @@
 .lnGC4Status[hidden]{display:none!important}
 .lnGC4Refresh{border:1px solid var(--color-border);border-radius:9px;padding:8px 10px;background:var(--color-surface);color:var(--color-text);font:inherit;min-height:36px}
 .lnGC4Refresh:disabled{opacity:.55}
-.calendarAgendaItem.lnGC4Row{cursor:default}
-.lnGC4Row .calendarAgendaSwipeContent{display:flex;align-items:center;gap:10px}
-.lnGC4Row .calendarAgendaText{flex:1;min-width:0}
-.lnGC4Row .lnGC4Time{min-width:65px;font-size:.85em;white-space:normal}
-.lnGC4End{display:block;font-size:.78em;color:var(--color-text-secondary)}
-.lnGC4Origin{font-size:.75rem;font-weight:650;color:var(--color-accent);overflow-wrap:anywhere}
-.lnGC4Account{color:var(--color-text-secondary);font-size:.72rem;overflow-wrap:anywhere;margin-top:3px}
+/* GC5: the native Planner row is a three-column grid with strong overrides.
+ * Google has its own three direct children (time, source, title), not a nested
+ * swipe grid squeezed into the first column. Scoped to both agenda containers.
+ */
+#calendarDayItems > .calendarAgendaItem.lnGC5Row,
+#dayDetailItems > .calendarAgendaItem.lnGC5Row {
+  display:grid!important;
+  grid-template-columns: minmax(4.5rem, max-content) 20px minmax(0, 1fr)!important;
+  align-items:center!important;
+  gap:clamp(7px, 2vw, 11px)!important;
+  box-sizing:border-box;
+  width:100%;
+  min-width:0;
+  min-height:48px;
+  padding:8px 4px!important;
+  cursor:default;
+  text-align:left;
+}
+.lnGC5Row .lnGC5Time {
+  min-width:0;
+  color:var(--color-accent);
+  font-size:.86em;
+  font-weight:650;
+  line-height:1.25;
+  white-space:normal;
+}
+.lnGC5Row .lnGC5Start,.lnGC5Row .lnGC5End {display:block}
+.lnGC5Row .lnGC5End {
+  font-size:.83em;
+  color:var(--color-text-secondary);
+  font-weight:400;
+  margin-top:2px;
+  white-space:nowrap;
+}
+.lnGC5Row .lnGC5Source {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  width:20px;
+  height:20px;
+  min-width:20px;
+}
+.lnGC5Row .lnGC5SourceIcon {
+  display:block;
+  width:18px!important;
+  height:18px!important;
+  max-width:18px!important;
+  max-height:18px!important;
+  flex:none;
+}
+.lnGC5Row .lnGC5Title {
+  min-width:0;
+  max-width:100%;
+  color:var(--color-text);
+  font:inherit;
+  line-height:1.25;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  word-break:normal;
+  text-align:left;
+}
+@media(max-width:360px) {
+  #calendarDayItems > .calendarAgendaItem.lnGC5Row,
+  #dayDetailItems > .calendarAgendaItem.lnGC5Row {
+    grid-template-columns:minmax(4rem,max-content) 18px minmax(0,1fr)!important;
+    gap:6px!important;
+  }
+}

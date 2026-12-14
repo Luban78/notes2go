@@ -28,3 +28,15 @@ test('page traversal and refusal of partial result',async()=>{
  await assert.rejects(allPages(async()=>({items:[1],nextPageToken:'next'}),1),/TOO_MANY_PAGES/);
  await assert.rejects(allPages(async token=>{if(token)throw Error('failed');return {items:[1],nextPageToken:'next'};}),/failed/);
 });
+
+test('GC5 Google rows have independent direct time, icon and title layout',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const js=fs.readFileSync(path.join(__dirname,'../googlePlanGC4.js'),'utf8');
+ const css=fs.readFileSync(path.join(__dirname,'../googlePlanGC4.css'),'utf8');
+ const render=js.slice(js.indexOf('  function renderRow'),js.indexOf('  let wasActive'));
+ assert.match(render,/row\.append\(time,sourceIcon\(task,type\),title\)/);
+ assert.doesNotMatch(render,/calendarAgendaSwipeContent|lnGC4Account|make\('div',item\.account/);
+ assert.match(css,/#calendarDayItems > \.calendarAgendaItem\.lnGC5Row,/);
+ assert.match(css,/#dayDetailItems > \.calendarAgendaItem\.lnGC5Row/);
+ assert.match(css,/grid-template-columns: minmax\(4\.5rem, max-content\) 20px minmax\(0, 1fr\)!important/);
+});
