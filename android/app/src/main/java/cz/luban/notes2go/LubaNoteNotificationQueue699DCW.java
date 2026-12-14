@@ -1,7 +1,6 @@
 package cz.luban.notes2go;
 
 import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
@@ -32,7 +31,7 @@ public final class LubaNoteNotificationQueue699DCW {
   static final String ACTION="cz.luban.notes2go.DELIVERED_DISMISS_699DCW";
   static final String EXTRA_ID="queueId699DCW";
   private static final int SUMMARY=-6990400;
-  private static final String SUMMARY_CHANNEL="reminders_summary_699dcw";
+  private static final String GROUP="lubanote_reminders_699dcw";
   private static final Map<Integer,String> titles=new HashMap<>();
   private LubaNoteNotificationQueue699DCW() {}
 
@@ -197,6 +196,14 @@ public final class LubaNoteNotificationQueue699DCW {
       t=LubaNoteRemoteAlarm692O.deliveredTitle699DCW(c,row.optString("noteId"));
     return t==null || t.isEmpty()?"LubaNote – připomínka":t;
   }
+  // Explicit Android group: keep original first-delivery payload and intents.
+  private static Notification grouped(Context c,Notification original,boolean fresh) {
+    Notification.Builder builder=Notification.Builder.recoverBuilder(c,original)
+      .setGroup(GROUP).setGroupSummary(false);
+    if(fresh) builder.setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN);
+    else builder.setOnlyAlertOnce(true).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY);
+    return builder.build();
+  }
   private static Notification restored(Context c,JSONObject row) throws Exception {
     int id=row.getInt("id");
     PendingIntent tap=PendingIntent.getActivity(c,id,openIntent(c,row),
@@ -208,6 +215,7 @@ public final class LubaNoteNotificationQueue699DCW {
       .setContentIntent(tap).setDeleteIntent(dismiss(c,id)).setAutoCancel(false)
       .addAction(R.drawable.ic_stat_lubanote,"Správa připomínek",managementIntent(c))
       .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+      .setGroup(GROUP).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setCategory(NotificationCompat.CATEGORY_REMINDER).build();
   }
@@ -219,20 +227,23 @@ public final class LubaNoteNotificationQueue699DCW {
       PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
   }
   private static final String SUMMARY_TOTAL="lubanoteQueueTotal699DCW";
-  private static Notification summary(Context c,int total,int hidden) {
-    NotificationManager nm=manager(c);
-    if(Build.VERSION.SDK_INT>=26) {
-      NotificationChannel ch=new NotificationChannel(SUMMARY_CHANNEL,"Souhrn připomínek",
-        NotificationManager.IMPORTANCE_LOW);
-      ch.setSound(null,null); ch.enableVibration(false); nm.createNotificationChannel(ch);
-    }
+  private static Notification summary(Context c,LinkedHashMap<Integer,JSONObject> rows,
+      List<Integer> wanted,int hidden) {
+    int total=rows.size();
     PendingIntent tap=managementIntent(c);
+    NotificationCompat.InboxStyle style=new NotificationCompat.InboxStyle()
+      .setBigContentTitle("Nevyřízené připomínky: "+total);
+    for(int i=wanted.size()-1;i>=Math.max(0,wanted.size()-3);i--)
+      style.addLine(title(c,rows.get(wanted.get(i))));
+    if(hidden>0) style.setSummaryText("Další v seznamu: "+hidden);
     android.os.Bundle metadata=new android.os.Bundle();
     metadata.putInt(SUMMARY_TOTAL,total);
-    metadata.putInt("queueUiVersion",3);
-    return new NotificationCompat.Builder(c,SUMMARY_CHANNEL)
+    metadata.putInt("queueUiVersion",5);
+    return new NotificationCompat.Builder(c,"reminders")
       .setSmallIcon(R.drawable.ic_stat_lubanote).setContentTitle("Nevyřízené připomínky: "+total)
-      .setContentText("Další v seznamu: "+hidden+" – klepnutím zobrazíš všechny.")
+      .setContentText(hidden>0?"Další v seznamu: "+hidden+" – klepnutím zobrazíš všechny.":"Klepnutím zobrazíš všechny.")
+      .setStyle(style).setGroup(GROUP).setGroupSummary(true)
+      .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
       // Hidden count avoids double-counting individual alerts on compatible launchers.
       // OEM lockscreen badges may still count physical notifications only.
       .setNumber(hidden).addExtras(metadata).setContentIntent(tap).setDeleteIntent(dismiss(c,SUMMARY))
@@ -250,27 +261,42 @@ public final class LubaNoteNotificationQueue699DCW {
       int posted,int force) {
     Set<Integer> present=new HashSet<>();
     int oldSummary=-1,oldTotal=-1,oldUi=-1;
+    boolean legacySummary=false;
+    Map<Integer,Notification> existing=new HashMap<>();
     for(StatusBarNotification s:active) {
       if(s.getTag()!=null) continue;
       present.add(s.getId());
+      existing.put(s.getId(),s.getNotification());
       if(s.getId()==SUMMARY) {
+        legacySummary=!GROUP.equals(s.getNotification().getGroup()) ||
+          !"reminders".equals(s.getNotification().getChannelId()) ||
+          (s.getNotification().flags & Notification.FLAG_GROUP_SUMMARY)==0;
         oldSummary=s.getNotification().number;
         oldTotal=s.getNotification().extras.getInt(SUMMARY_TOTAL,-1);
         oldUi=s.getNotification().extras.getInt("queueUiVersion",0);
       }
     }
+    // The CW4 standalone card is not a group parent. Retire only that
+    // presentation, not any reminder IDs, before publishing the group parent.
+    if(legacySummary) nm.cancel(SUMMARY);
     if(posted>0) present.add(posted);
+    boolean regrouped=false;
     for(int id:wanted) {
-      if(id==posted || (present.contains(id) && id!=force)) continue;
-      try {nm.notify(id,restored(c,rows.get(id)));} catch(Exception ignored) {}
+      if(id==posted) continue;
+      Notification previous=existing.get(id);
+      if(previous!=null && id!=force && GROUP.equals(previous.getGroup())) continue;
+      try {
+        nm.notify(id,previous!=null?grouped(c,previous,false):restored(c,rows.get(id)));
+        regrouped=true;
+      } catch(Exception ignored) {}
     }
     int hidden=LubaNoteNotificationPolicy699DCW.hiddenCount(rows.size(),wanted.size());
-    if(hidden==0) {
+    if(rows.isEmpty()) {
       nm.cancel(SUMMARY);
-    } else if(other(rows,active)+wanted.size()+1<=9 &&
-        (hidden!=oldSummary || rows.size()!=oldTotal || oldUi!=3 || force==SUMMARY)) {
-      // Only a silent projection, never a new alert or an AlarmManager operation.
-      nm.notify(SUMMARY,summary(c,rows.size(),hidden));
+    } else if(legacySummary || regrouped || posted>0 || hidden!=oldSummary ||
+        rows.size()!=oldTotal || oldUi!=5 || force==SUMMARY) {
+      // One real group parent, not an independent summary card. Always silent.
+      nm.notify(SUMMARY,summary(c,rows,wanted,hidden));
     }
     titles.keySet().retainAll(rows.keySet());
   }
@@ -302,6 +328,7 @@ public final class LubaNoteNotificationQueue699DCW {
         actions[count]=new Notification.Action.Builder(R.drawable.ic_stat_lubanote,
           "Správa připomínek",managementIntent(c)).build();
         n.actions=actions;
+        n=grouped(c,n,true);
       } catch(Exception e) {return false;}
       // Preserve the exact first-delivery notification: channel, sound, tap, wearable flags.
       // Do not catch a platform notify failure and mark it as successfully posted.
@@ -419,7 +446,7 @@ public final class LubaNoteNotificationQueue699DCW {
   // Read-only: never migrate, restore or post notifications from diagnostics.
   static String diagnosticReport(Context c) {
     synchronized(LubaNoteRemoteAlarm692O.class) {
-      StringBuilder out=new StringBuilder("DELIVERED QUEUE / 699D-CW4\n");
+      StringBuilder out=new StringBuilder("DELIVERED QUEUE / 699D-CW5\n");
       try {
         NotificationManager nm=manager(c);
         if(nm==null || Build.VERSION.SDK_INT<26) return out.append("queueUnavailable\n").toString();
@@ -430,7 +457,8 @@ public final class LubaNoteNotificationQueue699DCW {
         StatusBarNotification[] active=nm.getActiveNotifications();
         List<Integer> wanted=visible(rows,active);
         Set<Integer> shown=new HashSet<>();
-        int duplicates=0,untracked=0,summaryTotal=-1,summaryHidden=-1;
+        int duplicates=0,untracked=0,summaryTotal=-1,summaryHidden=-1,ungrouped=0;
+        boolean groupedSummary=false;
         Set<Integer> rawSeen=new HashSet<>();
         JSONArray raw=new JSONArray(prefs(c).getString(ROWS,"[]"));
         for(int i=0;i<raw.length();i++) {
@@ -442,9 +470,12 @@ public final class LubaNoteNotificationQueue699DCW {
           if(id==SUMMARY && sbn.getTag()==null) {
             summaryTotal=sbn.getNotification().extras.getInt(SUMMARY_TOTAL,-1);
             summaryHidden=sbn.getNotification().number;
+            groupedSummary=GROUP.equals(sbn.getNotification().getGroup()) &&
+              (sbn.getNotification().flags & Notification.FLAG_GROUP_SUMMARY)!=0;
           } else if(reminder(sbn.getNotification())) {
             if(rows.containsKey(id)) {
               if(!shown.add(id)) duplicates++;
+              if(!GROUP.equals(sbn.getNotification().getGroup())) ungrouped++;
             } else untracked++;
           }
         }
@@ -469,7 +500,9 @@ public final class LubaNoteNotificationQueue699DCW {
           .append("queueRecoverableLegacy=").append(recoverable.size()).append("\n")
           .append("queueUntrackedVisible=").append(untracked).append("\n")
           .append("queueSummaryTotal=").append(summaryTotal).append("\n")
-          .append("queueSummaryHidden=").append(summaryHidden).append("\n");
+          .append("queueSummaryHidden=").append(summaryHidden).append("\n")
+          .append("queueGroupSummary=").append(groupedSummary).append("\n")
+          .append("queueUngroupedVisible=").append(ungrouped).append("\n");
       } catch(Exception ignored) {out.append("queueReadUnavailable\n");}
       return out.toString();
     }
