@@ -23,9 +23,9 @@ public final class LubaNoteReminderQueueActivity699DCW extends Activity {
     list.setPadding(pad,pad,pad,pad);
     TextView title=new TextView(this);
     title.setTextSize(21);
-    title.setText("Nevyřízené připomínky");
-    list.addView(title);
     List<JSONObject> rows=LubaNoteNotificationQueue699DCW.snapshot(this);
+    title.setText("Nevyřízené připomínky: "+rows.size());
+    list.addView(title);
     for(int i=rows.size()-1;i>=0;i--) {
       final JSONObject row=rows.get(i);
       Button button=new Button(this);

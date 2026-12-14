@@ -25,6 +25,20 @@ public final class NotificationPolicy699DCWTest {
       List<Integer> v=LubaNoteNotificationPolicy699DCW.visible(rows,0);
       eq(v,Arrays.asList(13,14,15,16,17,18,19));
     }
-    System.out.println("699DCW policy PASS (selection, promotion, preservation, repeated reads, reserve)");
+    List<Integer> migrated=LubaNoteNotificationPolicy699DCW.prependMissing(
+      Arrays.asList(1,2,2,3,4,5,6),Arrays.asList(5,6,7,8,9,10,11,12));
+    eq(migrated,Arrays.asList(1,2,3,4,5,6,7,8,9,10,11,12));
+    eq(LubaNoteNotificationPolicy699DCW.prependMissing(migrated,migrated),migrated);
+    for(int total=12;total>=0;total--) {
+      List<Integer> v=LubaNoteNotificationPolicy699DCW.visible(migrated,1);
+      eq(migrated.size(),total);
+      eq(v.size(),Math.min(7,total));
+      eq(LubaNoteNotificationPolicy699DCW.hiddenCount(total,v.size()),Math.max(0,total-7));
+      if(total>0) {
+        eq(v.get(v.size()-1),total);
+        migrated.remove(Integer.valueOf(total));
+      }
+    }
+    System.out.println("699DCW2 policy PASS (migration, deduplication, 12-to-0 refill, selection, preservation, reserve)");
   }
 }

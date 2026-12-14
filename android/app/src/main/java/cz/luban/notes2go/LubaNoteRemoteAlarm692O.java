@@ -168,6 +168,7 @@ final class LubaNoteRemoteAlarm692O {
         report.append("activeReminders=").append(count).append("\n");
       }
     } catch(Exception error) {report.append("activeReadUnavailable\n");}
+    report.append(LubaNoteNotificationQueue699DCW.diagnosticReport(ctx));
     report.append("EVENT LOG (oldest to newest):\n");
     try {
       JSONArray rows=new JSONArray(ctx.getSharedPreferences(DIAG_PREF_692X,Context.MODE_PRIVATE).getString(DIAG_ROWS_692X,"[]"));
@@ -202,6 +203,37 @@ final class LubaNoteRemoteAlarm692O {
       }
     } catch(Exception ignored) {}
     return null;
+  }
+
+  // Recover only previously delivered, still registered occurrences. Never use
+  // future times or re-arm an alarm. The sticky flag is the cancellation fence.
+  static synchronized java.util.List<JSONObject> recoverDelivered699DCW(Context ctx) {
+    java.util.List<JSONObject> out=new java.util.ArrayList<>();
+    try {
+      JSONObject records=load(ctx);
+      java.util.Iterator<String> keys=records.keys();
+      while(keys.hasNext()) {
+        String note=keys.next();
+        JSONObject row=records.optJSONObject(note);
+        JSONArray delivered=row==null?null:row.optJSONArray("delivered");
+        if(delivered==null) continue;
+        for(int i=0;i<delivered.length();i++) {
+          long at=delivered.optLong(i,0L);
+          int notificationId=requestId(note,at);
+          if(at<=0 || at>System.currentTimeMillis() || notificationId<=0 ||
+              !LubaNoteStickyPlugin.jeAktivni(ctx,notificationId)) continue;
+          out.add(new JSONObject().put("id",notificationId).put("at",at)
+            .put("route","remote").put("noteId",note));
+        }
+      }
+      out.sort(java.util.Comparator.comparingLong(row->row.optLong("at")));
+    } catch(Exception ignored) {}
+    return out;
+  }
+
+  static synchronized String deliveredTitle699DCW(Context ctx,String noteId) {
+    JSONObject row=load(ctx).optJSONObject(noteId);
+    return row==null?"":row.optString("title","");
   }
 
   private static int requestId(String noteId, long at) {

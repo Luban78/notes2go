@@ -92,13 +92,25 @@ public final class LubaNoteNotificationQueue699DCW {
     java.util.Arrays.sort(active,java.util.Comparator.comparingLong(StatusBarNotification::getPostTime));
     for(StatusBarNotification sbn:active) {
       int id=sbn.getId();
-      if(id<=0 || rows.containsKey(id) || sbn.getTag()!=null || !reminder(sbn.getNotification())
+      if(id<=0 || sbn.getTag()!=null || !reminder(sbn.getNotification())
           || !LubaNoteStickyPlugin.jeAktivni(c,id)) continue;
+      rememberTitle(id,sbn.getNotification());
+      if(rows.containsKey(id)) continue;
       JSONObject remote=LubaNoteRemoteAlarm692O.legacyDelivered699DCW(c,id);
       JSONObject row=remote!=null?remote:localRow(id,sbn.getNotification().when,null);
       rows.put(id,row);
       rememberTitle(id,sbn.getNotification());
     }
+  }
+  private static void recoverHidden(Context c,LinkedHashMap<Integer,JSONObject> rows) {
+    LinkedHashMap<Integer,JSONObject> recovered=new LinkedHashMap<>();
+    for(JSONObject row:LubaNoteRemoteAlarm692O.recoverDelivered699DCW(c))
+      recovered.put(row.optInt("id"),row);
+    List<Integer> order=LubaNoteNotificationPolicy699DCW.prependMissing(
+      new ArrayList<>(recovered.keySet()),new ArrayList<>(rows.keySet()));
+    LinkedHashMap<Integer,JSONObject> merged=new LinkedHashMap<>();
+    for(int id:order) merged.put(id,rows.containsKey(id)?rows.get(id):recovered.get(id));
+    rows.clear();rows.putAll(merged);
   }
   private static int other(LinkedHashMap<Integer,JSONObject> rows,StatusBarNotification[] active) {
     int n=0;
@@ -134,16 +146,18 @@ public final class LubaNoteNotificationQueue699DCW {
     }
     return i;
   }
-  private static String title(JSONObject row) {
+  private static String title(Context c,JSONObject row) {
     String t=titles.get(row.optInt("id"));
-    return t==null?"LubaNote – připomínka":t;
+    if((t==null || t.isEmpty()) && "remote".equals(row.optString("route")))
+      t=LubaNoteRemoteAlarm692O.deliveredTitle699DCW(c,row.optString("noteId"));
+    return t==null || t.isEmpty()?"LubaNote – připomínka":t;
   }
   private static Notification restored(Context c,JSONObject row) throws Exception {
     int id=row.getInt("id");
     PendingIntent tap=PendingIntent.getActivity(c,id,openIntent(c,row),
       PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
     return new NotificationCompat.Builder(c,"reminders")
-      .setSmallIcon(R.drawable.ic_stat_lubanote).setContentTitle(title(row))
+      .setSmallIcon(R.drawable.ic_stat_lubanote).setContentTitle(title(c,row))
       .setContentText("Nevyřízená připomínka – klepnutím ji otevřeš.")
       .setWhen(row.optLong("at",System.currentTimeMillis())).setShowWhen(true)
       .setContentIntent(tap).setDeleteIntent(dismiss(c,id)).setAutoCancel(false)
@@ -151,7 +165,8 @@ public final class LubaNoteNotificationQueue699DCW {
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setCategory(NotificationCompat.CATEGORY_REMINDER).build();
   }
-  private static Notification summary(Context c,int count) {
+  private static final String SUMMARY_TOTAL="lubanoteQueueTotal699DCW";
+  private static Notification summary(Context c,int total,int hidden) {
     NotificationManager nm=manager(c);
     if(Build.VERSION.SDK_INT>=26) {
       NotificationChannel ch=new NotificationChannel(SUMMARY_CHANNEL,"Souhrn připomínek",
@@ -161,10 +176,14 @@ public final class LubaNoteNotificationQueue699DCW {
     Intent i=new Intent(c,LubaNoteReminderQueueActivity699DCW.class);
     PendingIntent tap=PendingIntent.getActivity(c,SUMMARY,i,
       PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+    android.os.Bundle metadata=new android.os.Bundle();
+    metadata.putInt(SUMMARY_TOTAL,total);
     return new NotificationCompat.Builder(c,SUMMARY_CHANNEL)
-      .setSmallIcon(R.drawable.ic_stat_lubanote).setContentTitle("Nevyřízené připomínky: "+count)
-      .setContentText("Další připomínky – klepnutím zobrazíš seznam.")
-      .setNumber(count).setContentIntent(tap).setDeleteIntent(dismiss(c,SUMMARY))
+      .setSmallIcon(R.drawable.ic_stat_lubanote).setContentTitle("Nevyřízené připomínky: "+total)
+      .setContentText("Další v seznamu: "+hidden+" – klepnutím zobrazíš všechny.")
+      // Hidden count avoids double-counting individual alerts on compatible launchers.
+      // OEM lockscreen badges may still count physical notifications only.
+      .setNumber(hidden).addExtras(metadata).setContentIntent(tap).setDeleteIntent(dismiss(c,SUMMARY))
       .setAutoCancel(false).setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build();
   }
@@ -178,23 +197,27 @@ public final class LubaNoteNotificationQueue699DCW {
       LinkedHashMap<Integer,JSONObject> rows,List<Integer> wanted,StatusBarNotification[] active,
       int posted,int force) {
     Set<Integer> present=new HashSet<>();
-    int oldSummary=-1;
+    int oldSummary=-1,oldTotal=-1;
     for(StatusBarNotification s:active) {
       if(s.getTag()!=null) continue;
       present.add(s.getId());
-      if(s.getId()==SUMMARY) oldSummary=s.getNotification().number;
+      if(s.getId()==SUMMARY) {
+        oldSummary=s.getNotification().number;
+        oldTotal=s.getNotification().extras.getInt(SUMMARY_TOTAL,-1);
+      }
     }
     if(posted>0) present.add(posted);
     for(int id:wanted) {
       if(id==posted || (present.contains(id) && id!=force)) continue;
       try {nm.notify(id,restored(c,rows.get(id)));} catch(Exception ignored) {}
     }
-    int hidden=rows.size()-wanted.size();
+    int hidden=LubaNoteNotificationPolicy699DCW.hiddenCount(rows.size(),wanted.size());
     if(hidden==0) {
       if(oldSummary>=0) nm.cancel(SUMMARY);
-    } else if(other(rows,active)+wanted.size()+1<=9 && (hidden!=oldSummary || force==SUMMARY)) {
+    } else if(other(rows,active)+wanted.size()+1<=9 &&
+        (hidden!=oldSummary || rows.size()!=oldTotal || force==SUMMARY)) {
       // Only a silent projection, never a new alert or an AlarmManager operation.
-      nm.notify(SUMMARY,summary(c,hidden));
+      nm.notify(SUMMARY,summary(c,rows.size(),hidden));
     }
     titles.keySet().retainAll(rows.keySet());
   }
@@ -209,6 +232,7 @@ public final class LubaNoteNotificationQueue699DCW {
         active=nm.getActiveNotifications();
         rows=read(c);
         adopt(c,rows,active);
+        recoverHidden(c,rows);
         // Same ID is a new delivery (not a swipe restore). Keep it newest.
         rows.remove(id); rows.put(id,row); rememberTitle(id,n);
         if(!save(c,rows)) return false; // no eviction before durable storage
@@ -244,6 +268,7 @@ public final class LubaNoteNotificationQueue699DCW {
     LinkedHashMap<Integer,JSONObject> rows=read(c);
     StatusBarNotification[] active=nm.getActiveNotifications();
     adopt(c,rows,active);
+    recoverHidden(c,rows);
     if(!save(c,rows)) return;
     List<Integer> wanted=visible(rows,active);
     removeOverflow(nm,rows,wanted,active);
@@ -275,7 +300,13 @@ public final class LubaNoteNotificationQueue699DCW {
           if(key==id && (!onlyLocal || "local".equals(r.optString("route")))) {found=true;continue;}
           if(key>0 && LubaNoteStickyPlugin.jeAktivni(c,key)) rows.put(key,r);
         }
-        if(!found || !save(c,rows)) return;
+        // A legacy delivery may still exist only in the native ledger.
+        // Reconcile after its sticky flag was cleared even if not yet adopted.
+        if(!found) {
+          if(!LubaNoteStickyPlugin.jeAktivni(c,id)) reconcile(c,0);
+          return;
+        }
+        if(!save(c,rows)) return;
         c.getSharedPreferences("lubanote_sticky_notifications_683au",Context.MODE_PRIVATE)
           .edit().remove("n_"+id).commit();
         titles.remove(id);
@@ -318,13 +349,64 @@ public final class LubaNoteNotificationQueue699DCW {
       } catch(Exception ignored) {}
     }
   }
+  // Read-only: never migrate, restore or post notifications from diagnostics.
+  static String diagnosticReport(Context c) {
+    synchronized(LubaNoteRemoteAlarm692O.class) {
+      StringBuilder out=new StringBuilder("DELIVERED QUEUE / 699D-CW2\n");
+      try {
+        NotificationManager nm=manager(c);
+        if(nm==null || Build.VERSION.SDK_INT<26) return out.append("queueUnavailable\n").toString();
+        LinkedHashMap<Integer,JSONObject> rows=read(c);
+        Set<Integer> recoverable=new HashSet<>();
+        for(JSONObject row:LubaNoteRemoteAlarm692O.recoverDelivered699DCW(c))
+          if(!rows.containsKey(row.optInt("id"))) recoverable.add(row.optInt("id"));
+        StatusBarNotification[] active=nm.getActiveNotifications();
+        List<Integer> wanted=visible(rows,active);
+        Set<Integer> shown=new HashSet<>();
+        int duplicates=0,untracked=0,summaryTotal=-1,summaryHidden=-1;
+        Set<Integer> rawSeen=new HashSet<>();
+        JSONArray raw=new JSONArray(prefs(c).getString(ROWS,"[]"));
+        for(int i=0;i<raw.length();i++) {
+          int id=raw.getJSONObject(i).optInt("id");
+          if(rows.containsKey(id) && !rawSeen.add(id)) duplicates++;
+        }
+        for(StatusBarNotification sbn:active) {
+          int id=sbn.getId();
+          if(id==SUMMARY && sbn.getTag()==null) {
+            summaryTotal=sbn.getNotification().extras.getInt(SUMMARY_TOTAL,-1);
+            summaryHidden=sbn.getNotification().number;
+          } else if(reminder(sbn.getNotification())) {
+            if(rows.containsKey(id)) {
+              if(!shown.add(id)) duplicates++;
+            } else untracked++;
+          }
+        }
+        int missing=0,unexpected=0;
+        for(int id:wanted) if(!shown.contains(id)) missing++;
+        for(int id:shown) if(!wanted.contains(id)) unexpected++;
+        out.append("queueTotal=").append(rows.size()).append("\n")
+          .append("queueVisible=").append(shown.size()).append("\n")
+          .append("queueExpectedVisible=").append(wanted.size()).append("\n")
+          .append("queueHidden=").append(rows.size()-shown.size()).append("\n")
+          .append("queueMissingExpected=").append(missing).append("\n")
+          .append("queueUnexpectedVisible=").append(unexpected).append("\n")
+          .append("queueDuplicates=").append(duplicates).append("\n")
+          .append("queueRecoverableLegacy=").append(recoverable.size()).append("\n")
+          .append("queueUntrackedVisible=").append(untracked).append("\n")
+          .append("queueSummaryTotal=").append(summaryTotal).append("\n")
+          .append("queueSummaryHidden=").append(summaryHidden).append("\n");
+      } catch(Exception ignored) {out.append("queueReadUnavailable\n");}
+      return out.toString();
+    }
+  }
+
   static List<JSONObject> snapshot(Context c) {
     synchronized(LubaNoteRemoteAlarm692O.class) {
       List<JSONObject> out=new ArrayList<>();
       try {
         for(JSONObject row:read(c).values()) {
           JSONObject copy=new JSONObject(row.toString());
-          copy.put("displayTitle",title(row)); out.add(copy);
+          copy.put("displayTitle",title(c,row)); out.add(copy);
         }
       } catch(Exception ignored) {}
       return out;
