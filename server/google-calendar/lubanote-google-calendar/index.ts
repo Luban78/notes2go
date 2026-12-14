@@ -1,11 +1,11 @@
-// GC1: account connection and calendar selection only. No note or alarm writes.
+// GC2: read-only Calendar + Tasks. No note or alarm writes.
 const env=(key:string)=>Deno.env.get(key)||'';
 const base=env('SUPABASE_URL').replace(/\/$/,'');
 const anon=env('SUPABASE_ANON_KEY'), service=env('SUPABASE_SERVICE_ROLE_KEY');
 const client=env('GOOGLE_CALENDAR_CLIENT_ID'), secret=env('GOOGLE_CALENDAR_CLIENT_SECRET');
 const redirect=env('GOOGLE_CALENDAR_REDIRECT_URI'), keyB64=env('GOOGLE_CALENDAR_TOKEN_KEY_BASE64');
 const origins=new Set(['https://app.lubanote.com','https://test.lubanote.com','https://www.lubanote.com','https://localhost','http://localhost','capacitor://localhost']);
-const scopes=['openid','email','https://www.googleapis.com/auth/calendar.calendarlist.readonly','https://www.googleapis.com/auth/calendar.events.readonly'];
+const scopes=['openid','email','https://www.googleapis.com/auth/calendar.calendarlist.readonly','https://www.googleapis.com/auth/calendar.events.readonly','https://www.googleapis.com/auth/tasks.readonly'];
 const accountTable='lubanote_google_calendar_accounts', stateTable='lubanote_google_calendar_states';
 const enc=new TextEncoder(), dec=new TextDecoder();
 const eq=(s:string)=>encodeURIComponent(s);
@@ -23,7 +23,7 @@ async function db(path:string,method='GET',body?:unknown,prefer?:string){
   if(prefer)headers.Prefer=prefer;
   const r=await fetch(base+'/rest/v1/'+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
   if(!r.ok)throw Error('DB_FAILED');
-  return r.status===204?null:await r.json();
+  const raw=await r.text();return raw.trim()?JSON.parse(raw):null;
 }
 async function owner(req:Request){
   const authorization=req.headers.get('authorization')||'';
@@ -59,24 +59,77 @@ async function google(url:string,access:string){
 }
 const accountFilter=(uid:string,sub:string)=>accountTable+'?user_id=eq.'+eq(uid)+'&google_sub=eq.'+eq(sub);
 async function getAccount(uid:string,sub:string){
-  const rows=await db(accountFilter(uid,sub)+'&select=google_sub,email,refresh_cipher,selected_calendars&limit=1');
+  const rows=await db(accountFilter(uid,sub)+'&select=google_sub,email,refresh_cipher,selected_calendars,selected_tasklists&limit=1');
   if(!rows?.length)throw Error('ACCOUNT_NOT_FOUND');return rows[0];
 }
-async function calendars(uid:string,sub:string){
+async function accessFor(uid:string,sub:string){
   const a=await getAccount(uid,sub);
   const t=await token({grant_type:'refresh_token',refresh_token:await open(a.refresh_cipher,uid,sub)});
   if(typeof t.refresh_token==='string'&&t.refresh_token){
     await db(accountFilter(uid,sub)+'&refresh_cipher=eq.'+eq(a.refresh_cipher),'PATCH',{refresh_cipher:await seal(t.refresh_token,uid,sub)});
   }
+  return {a,access:t.access_token as string};
+}
+async function calendars(uid:string,sub:string){
+  const {a,access}=await accessFor(uid,sub);
   const result=[];let next='';
   for(let page=0;page<20;page++){
     const p=new URLSearchParams({maxResults:'250',minAccessRole:'reader',showHidden:'true'});
     if(next)p.set('pageToken',next);
-    const data=await google('https://www.googleapis.com/calendar/v3/users/me/calendarList?'+p,t.access_token);
+    const data=await google('https://www.googleapis.com/calendar/v3/users/me/calendarList?'+p,access);
     for(const c of data.items||[]) if(typeof c.id==='string'&&!c.deleted) result.push({id:c.id,name:String(c.summaryOverride||c.summary||c.id),color:c.backgroundColor||null,primary:c.primary===true,timeZone:c.timeZone||null,selected:a.selected_calendars.includes(c.id)});
     next=data.nextPageToken||'';if(!next)return result;
   }
   throw Error('CALENDAR_LIST_TOO_LARGE');
+}
+// A bounded page is returned to the caller, which must fetch every page
+// before replacing its snapshot. No silent truncation or partial-success claims.
+function pageToken(body:any){
+  const value=body?.pageToken??'';
+  if(typeof value!=='string'||value.length>8192)throw Error('BAD_REQUEST');
+  return value;
+}
+async function tasklists(uid:string,sub:string){
+  const {a,access}=await accessFor(uid,sub);
+  const items=[];let next='';
+  for(let i=0;i<20;i++){
+    const p=new URLSearchParams({maxResults:'100'});if(next)p.set('pageToken',next);
+    const data=await google('https://tasks.googleapis.com/tasks/v1/users/@me/lists?'+p,access);
+    for(const l of data.items||[])if(typeof l.id==='string')items.push({id:l.id,name:String(l.title||''),selected:a.selected_tasklists.includes(l.id)});
+    next=data.nextPageToken||'';if(!next)return items;
+  }
+  throw Error('TASKLIST_TOO_LARGE');
+}
+async function readTasks(uid:string,sub:string,body:any){
+  const {a,access}=await accessFor(uid,sub);
+  const id=body.tasklistId;
+  if(typeof id!=='string'||!a.selected_tasklists.includes(id))throw Error('SOURCE_NOT_SELECTED');
+  const p=new URLSearchParams({maxResults:'100',showCompleted:'true',showHidden:'true',showDeleted:'false'});
+  const next=pageToken(body);if(next)p.set('pageToken',next);
+  const d=await google('https://tasks.googleapis.com/tasks/v1/lists/'+eq(id)+'/tasks?'+p,access);
+  const items=(d.items||[]).filter((t:any)=>typeof t.id==='string'&&!t.deleted).map((t:any)=>({
+    id:t.id,title:String(t.title||''),status:t.status==='completed'?'completed':'needsAction',
+    // Google Tasks API exposes a date, not the actual task reminder time.
+    dueDate:typeof t.due==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(t.due)?t.due.slice(0,10):null,
+    updated:t.updated||null,completed:t.completed||null,parent:t.parent||null
+  }));
+  return {items,nextPageToken:d.nextPageToken||null};
+}
+async function readEvents(uid:string,sub:string,body:any){
+  const {a,access}=await accessFor(uid,sub);
+  const id=body.calendarId;
+  if(typeof id!=='string'||!a.selected_calendars.includes(id))throw Error('SOURCE_NOT_SELECTED');
+  const min=typeof body.timeMin==='string'?Date.parse(body.timeMin):NaN,max=typeof body.timeMax==='string'?Date.parse(body.timeMax):NaN;
+  if(!Number.isFinite(min)||!Number.isFinite(max)||max<=min||max-min>366*86400000)throw Error('BAD_REQUEST');
+  const p=new URLSearchParams({maxResults:'250',singleEvents:'true',showDeleted:'false',orderBy:'startTime',timeMin:new Date(min).toISOString(),timeMax:new Date(max).toISOString()});
+  const next=pageToken(body);if(next)p.set('pageToken',next);
+  const d=await google('https://www.googleapis.com/calendar/v3/calendars/'+eq(id)+'/events?'+p,access);
+  const items=(d.items||[]).filter((e:any)=>typeof e.id==='string'&&e.status!=='cancelled'&&e.start&&e.end).map((e:any)=>({
+    id:e.id,title:String(e.summary||''),start:e.start,end:e.end,updated:e.updated||null,status:e.status||null,
+    recurringEventId:e.recurringEventId||null,originalStartTime:e.originalStartTime||null,
+    reminders:e.reminders?.useDefault===true?{useDefault:true,overrides:d.defaultReminders||[]}:{useDefault:false,overrides:e.reminders?.overrides||[]}
+  }));
+  return {items,nextPageToken:d.nextPageToken||null,timeZone:d.timeZone||null};
 }
 async function callback(req:Request){
   const p=new URL(req.url).searchParams, state=p.get('state')||'';
@@ -115,12 +168,23 @@ Deno.serve(async(req:Request)=>{
       return json(req,200,{ok:true,url:'https://accounts.google.com/o/oauth2/v2/auth?'+p});
     }
     if(body?.action==='accounts'){
-      const accounts=await db(accountTable+'?user_id=eq.'+eq(uid)+'&select=google_sub,email,selected_calendars,updated_at&order=email.asc');
+      const accounts=await db(accountTable+'?user_id=eq.'+eq(uid)+'&select=google_sub,email,selected_calendars,selected_tasklists,updated_at&order=email.asc');
       return json(req,200,{ok:true,accounts});
     }
     const sub=body?.accountId;
     if(typeof sub!=='string'||!sub||sub.length>255)return json(req,400,{ok:false,error:'BAD_ACCOUNT'});
     if(body.action==='calendars')return json(req,200,{ok:true,calendars:await calendars(uid,sub)});
+    if(body.action==='tasklists')return json(req,200,{ok:true,tasklists:await tasklists(uid,sub)});
+    if(body.action==='tasks')return json(req,200,{ok:true,...await readTasks(uid,sub,body)});
+    if(body.action==='events')return json(req,200,{ok:true,...await readEvents(uid,sub,body)});
+    if(body.action==='selectTasklists'){
+      if(!Array.isArray(body.ids)||body.ids.length>250||!body.ids.every((id:unknown)=>typeof id==='string'&&id.length>0&&id.length<=1024))return json(req,400,{ok:false,error:'BAD_TASKLISTS'});
+      const available=new Set((await tasklists(uid,sub)).map(t=>t.id));
+      const ids=[...new Set<string>(body.ids)];if(ids.some(id=>!available.has(id)))return json(req,400,{ok:false,error:'BAD_TASKLISTS'});
+      const updated=await db(accountFilter(uid,sub),'PATCH',{selected_tasklists:ids,updated_at:new Date().toISOString()},'return=representation');
+      if(!updated?.length)throw Error('ACCOUNT_NOT_FOUND');
+      return json(req,200,{ok:true,selected:ids});
+    }
     if(body.action==='select'){
       if(!Array.isArray(body.ids)||body.ids.length>250||!body.ids.every((id:unknown)=>typeof id==='string'&&id.length>0&&id.length<=1024))return json(req,400,{ok:false,error:'BAD_CALENDARS'});
       const available=new Set((await calendars(uid,sub)).map(c=>c.id));
@@ -135,7 +199,7 @@ Deno.serve(async(req:Request)=>{
     return json(req,400,{ok:false,error:'UNKNOWN_ACTION'});
   }catch(e){
     const code=e instanceof Error?e.message:'FAILED';
-    const safe=['NOT_CONFIGURED','ACCOUNT_NOT_FOUND','RECONNECT_REQUIRED','GOOGLE_API_FAILED','GOOGLE_TOKEN_FAILED','CALENDAR_LIST_TOO_LARGE','DB_FAILED','TOKEN_INVALID'];
-    return json(req,code==='ACCOUNT_NOT_FOUND'?404:503,{ok:false,error:safe.includes(code)?code:'CALENDAR_SERVICE_FAILED'});
+    const safe=['NOT_CONFIGURED','ACCOUNT_NOT_FOUND','RECONNECT_REQUIRED','GOOGLE_API_FAILED','GOOGLE_TOKEN_FAILED','CALENDAR_LIST_TOO_LARGE','TASKLIST_TOO_LARGE','SOURCE_NOT_SELECTED','BAD_REQUEST','DB_FAILED','TOKEN_INVALID'];
+    return json(req,code==='ACCOUNT_NOT_FOUND'?404:code==='SOURCE_NOT_SELECTED'?403:code==='BAD_REQUEST'?400:503,{ok:false,error:safe.includes(code)?code:'CALENDAR_SERVICE_FAILED'});
   }
 });

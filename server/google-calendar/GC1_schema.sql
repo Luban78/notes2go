@@ -12,9 +12,11 @@ CREATE TABLE IF NOT EXISTS public.lubanote_google_calendar_accounts (
   email text NOT NULL,
   refresh_cipher text NOT NULL,
   selected_calendars jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(selected_calendars)='array'),
+  selected_tasklists jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(selected_tasklists)='array'),
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id,google_sub)
 );
+ALTER TABLE public.lubanote_google_calendar_accounts ADD COLUMN IF NOT EXISTS selected_tasklists jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(selected_tasklists)='array');
 ALTER TABLE public.lubanote_google_calendar_states ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.lubanote_google_calendar_accounts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.lubanote_google_calendar_states,public.lubanote_google_calendar_accounts FROM PUBLIC,anon,authenticated;
