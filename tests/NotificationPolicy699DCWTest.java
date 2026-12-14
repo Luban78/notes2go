@@ -51,6 +51,14 @@ public final class NotificationPolicy699DCWTest {
     eq(LubaNoteNotificationPolicy699DCW.superseded(groups,times,0),Arrays.asList());
     groups.remove(2);
     eq(LubaNoteNotificationPolicy699DCW.superseded(groups,times,0),Arrays.asList());
-    System.out.println("699DCW3 policy PASS (recurrence identity, independent reminders, first alert, refill)");
+    java.util.Map<Integer,Long> current=new java.util.LinkedHashMap<>();
+    current.put(1,1000L);current.put(2,2000L);current.put(3,3000L);
+    java.util.Map<Integer,Long> selected=new java.util.LinkedHashMap<>();
+    selected.put(1,1000L);selected.put(2,1000L);selected.put(4,4000L);
+    eq(LubaNoteNotificationPolicy699DCW.selectedOccurrences(current,selected),Arrays.asList(1));
+    current.remove(1);
+    eq(LubaNoteNotificationPolicy699DCW.selectedOccurrences(current,selected),Arrays.asList());
+    eq(current.size(),2);
+    System.out.println("699DCW4 policy PASS (exact selected occurrence, reused ID, recurrence and refill)");
   }
 }

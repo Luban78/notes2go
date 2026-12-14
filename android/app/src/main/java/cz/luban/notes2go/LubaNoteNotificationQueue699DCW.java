@@ -206,9 +206,17 @@ public final class LubaNoteNotificationQueue699DCW {
       .setContentText("Nevyřízená připomínka – klepnutím ji otevřeš.")
       .setWhen(row.optLong("at",System.currentTimeMillis())).setShowWhen(true)
       .setContentIntent(tap).setDeleteIntent(dismiss(c,id)).setAutoCancel(false)
+      .addAction(R.drawable.ic_stat_lubanote,"Správa připomínek",managementIntent(c))
       .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setCategory(NotificationCompat.CATEGORY_REMINDER).build();
+  }
+  private static PendingIntent managementIntent(Context c) {
+    Intent i=new Intent(c,MainActivity.class)
+      .setAction("cz.luban.notes2go.OPEN_DELIVERED_QUEUE_699DCW3")
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    return PendingIntent.getActivity(c,SUMMARY,i,
+      PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
   }
   private static final String SUMMARY_TOTAL="lubanoteQueueTotal699DCW";
   private static Notification summary(Context c,int total,int hidden) {
@@ -218,11 +226,7 @@ public final class LubaNoteNotificationQueue699DCW {
         NotificationManager.IMPORTANCE_LOW);
       ch.setSound(null,null); ch.enableVibration(false); nm.createNotificationChannel(ch);
     }
-    Intent i=new Intent(c,MainActivity.class)
-      .setAction("cz.luban.notes2go.OPEN_DELIVERED_QUEUE_699DCW3")
-      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
-    PendingIntent tap=PendingIntent.getActivity(c,SUMMARY,i,
-      PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+    PendingIntent tap=managementIntent(c);
     android.os.Bundle metadata=new android.os.Bundle();
     metadata.putInt(SUMMARY_TOTAL,total);
     metadata.putInt("queueUiVersion",3);
@@ -262,7 +266,7 @@ public final class LubaNoteNotificationQueue699DCW {
     }
     int hidden=LubaNoteNotificationPolicy699DCW.hiddenCount(rows.size(),wanted.size());
     if(hidden==0) {
-      if(oldSummary>=0) nm.cancel(SUMMARY);
+      nm.cancel(SUMMARY);
     } else if(other(rows,active)+wanted.size()+1<=9 &&
         (hidden!=oldSummary || rows.size()!=oldTotal || oldUi!=3 || force==SUMMARY)) {
       // Only a silent projection, never a new alert or an AlarmManager operation.
@@ -289,6 +293,15 @@ public final class LubaNoteNotificationQueue699DCW {
         wanted=visible(rows,active);
         removeOverflow(nm,rows,wanted,active);
         n.deleteIntent=dismiss(c,id);
+        // Keep the original notification and its first-delivery sound; append
+        // a management action so even a single remaining alert is manageable.
+        Notification.Action[] old=n.actions;
+        int count=old==null?0:old.length;
+        Notification.Action[] actions=old==null?new Notification.Action[1]:
+          java.util.Arrays.copyOf(old,count+1);
+        actions[count]=new Notification.Action.Builder(R.drawable.ic_stat_lubanote,
+          "Správa připomínek",managementIntent(c)).build();
+        n.actions=actions;
       } catch(Exception e) {return false;}
       // Preserve the exact first-delivery notification: channel, sound, tap, wearable flags.
       // Do not catch a platform notify failure and mark it as successfully posted.
@@ -406,7 +419,7 @@ public final class LubaNoteNotificationQueue699DCW {
   // Read-only: never migrate, restore or post notifications from diagnostics.
   static String diagnosticReport(Context c) {
     synchronized(LubaNoteRemoteAlarm692O.class) {
-      StringBuilder out=new StringBuilder("DELIVERED QUEUE / 699D-CW3\n");
+      StringBuilder out=new StringBuilder("DELIVERED QUEUE / 699D-CW4\n");
       try {
         NotificationManager nm=manager(c);
         if(nm==null || Build.VERSION.SDK_INT<26) return out.append("queueUnavailable\n").toString();
@@ -459,6 +472,33 @@ public final class LubaNoteNotificationQueue699DCW {
           .append("queueSummaryHidden=").append(summaryHidden).append("\n");
       } catch(Exception ignored) {out.append("queueReadUnavailable\n");}
       return out.toString();
+    }
+  }
+
+  // Explicit user acknowledgement of delivered notifications only.
+  // Never call AlarmManager, change notes, or alter a future recurrence.
+  static int discardSelected699DCW4(Context c,Map<Integer,Long> selected) {
+    synchronized(LubaNoteRemoteAlarm692O.class) {
+      try {
+        NotificationManager nm=manager(c);
+        if(nm==null) return -1;
+        LinkedHashMap<Integer,JSONObject> rows=read(c);
+        Map<Integer,Long> current=new LinkedHashMap<>();
+        for(JSONObject row:rows.values()) current.put(row.getInt("id"),row.optLong("at"));
+        List<Integer> ids=LubaNoteNotificationPolicy699DCW.selectedOccurrences(current,selected);
+        if(ids.isEmpty()) return 0;
+        // The sticky registration is also the legacy recovery fence. Remove it
+        // before any system notification is cancelled, including stale swipes.
+        SharedPreferences.Editor sticky=c.getSharedPreferences(
+          "lubanote_sticky_notifications_683au",Context.MODE_PRIVATE).edit();
+        for(int id:ids) sticky.remove("n_"+id);
+        if(!sticky.commit()) return -1;
+        for(int id:ids) {rows.remove(id);titles.remove(id);nm.cancel(id);}
+        // read() filters retired IDs even if persisting the compacted list fails.
+        save(c,rows);
+        try {reconcile(c,0);} catch(Exception ignored) {}
+        return ids.size();
+      } catch(Exception ignored) {return -1;}
     }
   }
 

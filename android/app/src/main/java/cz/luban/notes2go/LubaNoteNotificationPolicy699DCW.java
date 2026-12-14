@@ -39,6 +39,15 @@ final class LubaNoteNotificationPolicy699DCW {
           !entry.getKey().equals(keep.get(entry.getValue()))) out.add(entry.getKey());
     return out;
   }
+  // Match a selected delivered occurrence, never an ID reused at a new time.
+  static List<Integer> selectedOccurrences(java.util.Map<Integer,Long> current,
+      java.util.Map<Integer,Long> selected) {
+    List<Integer> out=new ArrayList<>();
+    for(java.util.Map.Entry<Integer,Long> e:selected.entrySet())
+      if(e.getKey()>0 && e.getValue()!=null && e.getValue().equals(current.get(e.getKey())))
+        out.add(e.getKey());
+    return out;
+  }
   static int hiddenCount(int total,int visible) {
     return Math.max(0,total-visible);
   }

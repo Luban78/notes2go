@@ -209,7 +209,7 @@ public class MainActivity extends BridgeActivity {
     title.setTextSize(21);title.setTypeface(null,Typeface.BOLD);
     root.addView(title);
     TextView hint=new TextView(this);
-    hint.setText("Nevyřízené připomínky · klepnutím otevřeš poznámku");
+    hint.setText("Klepnutím otevřeš poznámku. Zaškrtni oznámení, která už nepotřebuješ.");
     hint.setTextSize(13);hint.setPadding(0,px699DBZ(5),0,px699DBZ(12));
     root.addView(hint);
     android.widget.ScrollView scroll=new android.widget.ScrollView(this);
@@ -218,10 +218,20 @@ public class MainActivity extends BridgeActivity {
     list.setOrientation(LinearLayout.VERTICAL);
     scroll.addView(list);
     int available=getResources().getDisplayMetrics().heightPixels;
-    int listHeight=Math.min(px699DBZ(440),Math.max(px699DBZ(70),available-px699DBZ(210)));
+    int listHeight=Math.min(px699DBZ(400),Math.max(px699DBZ(64),available-px699DBZ(300)));
     root.addView(scroll,new LinearLayout.LayoutParams(-1,listHeight));
     java.util.List<LinearLayout> cards=new java.util.ArrayList<>();
     java.util.List<TextView> names=new java.util.ArrayList<>(),dates=new java.util.ArrayList<>();
+    java.util.Map<Integer,Long> selected=new java.util.LinkedHashMap<>();
+    java.util.List<android.widget.CheckBox> checks=new java.util.ArrayList<>();
+    TextView remove=new TextView(this);
+    remove.setText("Odstranit vybrané (0)");remove.setTextSize(15);
+    remove.setGravity(Gravity.CENTER);remove.setTypeface(null,Typeface.BOLD);
+    remove.setEnabled(false);remove.setAlpha(.5f);
+    Runnable updateSelection=()->{
+      remove.setText("Odstranit vybrané ("+selected.size()+")");
+      remove.setEnabled(!selected.isEmpty());remove.setAlpha(selected.isEmpty()?.5f:1f);
+    };
     rows.sort((a,b)->Long.compare(b.optLong("at"),a.optLong("at")));
     for(org.json.JSONObject row:rows) {
       LinearLayout card=new LinearLayout(this);
@@ -233,7 +243,14 @@ public class MainActivity extends BridgeActivity {
       date.setText(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,
         java.text.DateFormat.SHORT).format(new java.util.Date(row.optLong("at"))));
       date.setTextSize(12);date.setPadding(0,px699DBZ(4),0,0);
-      card.addView(name);card.addView(date);
+      android.widget.CheckBox check=new android.widget.CheckBox(this);
+      check.setText("Vybrat k odstranění");check.setTextSize(13);
+      check.setOnCheckedChangeListener((button,checked)->{
+        int id=row.optInt("id");if(checked) selected.put(id,row.optLong("at"));
+        else selected.remove(id);updateSelection.run();
+      });
+      checks.add(check);
+      card.addView(name);card.addView(date);card.addView(check);
       LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
       lp.bottomMargin=px699DBZ(8);list.addView(card,lp);
       card.setClickable(true);card.setFocusable(true);
@@ -247,6 +264,33 @@ public class MainActivity extends BridgeActivity {
     }
     if(rows.isEmpty()) {TextView empty=new TextView(this);
       empty.setText("Žádné nevyřízené připomínky.");list.addView(empty);dates.add(empty);}
+    TextView selectOld=new TextView(this);
+    selectOld.setText("Vybrat starší než dnes");selectOld.setGravity(Gravity.CENTER);
+    selectOld.setTextSize(14);selectOld.setTypeface(null,Typeface.BOLD);
+    root.addView(selectOld,new LinearLayout.LayoutParams(-1,px699DBZ(36)));
+    selectOld.setOnClickListener(v->{
+      java.util.Calendar today=java.util.Calendar.getInstance();
+      today.set(java.util.Calendar.HOUR_OF_DAY,0);today.set(java.util.Calendar.MINUTE,0);
+      today.set(java.util.Calendar.SECOND,0);today.set(java.util.Calendar.MILLISECOND,0);
+      for(int i=0;i<rows.size();i++) checks.get(i).setChecked(rows.get(i).optLong("at")<today.getTimeInMillis());
+    });
+    root.addView(remove,new LinearLayout.LayoutParams(-1,px699DBZ(42)));
+    remove.setOnClickListener(v->{
+      if(selected.isEmpty()) return;
+      java.util.Map<Integer,Long> confirmed=new java.util.LinkedHashMap<>(selected);
+      new android.app.AlertDialog.Builder(this).setTitle("Odstranit oznámení?")
+        .setMessage("Odstraní se pouze "+confirmed.size()+" vybraných doručených oznámení. Poznámky a budoucí alarmy zůstanou beze změny.")
+        .setNegativeButton("Zrušit",null).setPositiveButton("Odstranit",(d,w)->{
+          int n=LubaNoteNotificationQueue699DCW.discardSelected699DCW4(this,confirmed);
+          if(n<0) {
+            android.widget.Toast.makeText(this,"Odstranění se nepodařilo. Zkus znovu.",android.widget.Toast.LENGTH_LONG).show();
+            return;
+          }
+          dialog.dismiss();
+          android.widget.Toast.makeText(this,"Odstraněno oznámení: "+n,android.widget.Toast.LENGTH_SHORT).show();
+          otevriFrontu699DCW3(new Intent().setAction("cz.luban.notes2go.OPEN_DELIVERED_QUEUE_699DCW3"));
+        }).show();
+    });
     TextView close=new TextView(this);
     close.setText("Zavřít");close.setGravity(Gravity.CENTER);close.setTextSize(16);
     close.setTypeface(null,Typeface.BOLD);close.setClickable(true);close.setFocusable(true);
@@ -259,6 +303,12 @@ public class MainActivity extends BridgeActivity {
       for(LinearLayout card:cards) card.setBackground(pozadi699DBZ(colors[0],colors[3],12f));
       for(TextView name:names) name.setTextColor(colors[1]);
       for(TextView date:dates) date.setTextColor(colors[2]);
+      for(android.widget.CheckBox check:checks) {
+        check.setTextColor(colors[2]);
+        check.setButtonTintList(android.content.res.ColorStateList.valueOf(colors[4]));
+      }
+      selectOld.setTextColor(colors[4]);
+      remove.setTextColor(colors[5]);remove.setBackground(pozadi699DBZ(colors[4],colors[4],12f));
       close.setTextColor(colors[5]);close.setBackground(pozadi699DBZ(colors[4],colors[4],12f));
     };
     apply.run();
