@@ -115,7 +115,13 @@
     svg('<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2 21v-2c0-4 3-6 7-6s7 2 7 6v2M16 15c4 0 6 2 6 6"/>'),
     svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.01"/>')
   ];
-  const CONFIG = ['appearance', 'editor', 'reminders', 'security', 'data', 'language', 'sharing', 'about'];
+  // GC3: append without changing existing category indices.
+  for (const [lang,rows] of Object.entries(PREKLADY)) rows.push(
+    lang==='cs'||lang==='sk' ? ['Google Calendar a Tasks','Propojené účty a výběr zdrojů','Pouze čtení. Přihlášení LubaNote zůstává stejné.'] :
+    ['Google Calendar & Tasks','Connected accounts and sources','Read-only access. LubaNote sign-in is unchanged.']
+  );
+  IKONY.push(svg('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 2v5m10-5v5M3 10h18m-14 5 3 3 6-6"/>'));
+  const CONFIG = ['appearance', 'editor', 'reminders', 'security', 'data', 'language', 'sharing', 'about','google'];
   const puvodni = [...scroll.querySelectorAll(':scope > .settingsSection')];
   const vzhled = puvodni.find(s => s.querySelector('#openThemeModalButton'));
   const ikony = puvodni.find(s => s.classList.contains('lnToolbarSettingsSection'));
@@ -239,6 +245,7 @@
   oblasti.data.append(data);
   oblasti.language.append(jazykSekce);
   oblasti.about.append(oAplikaci);
+  koren.insertBefore(karty[8].card,karty[7].card);
 
   const planovano = document.createElement('p');
   planovano.className = 'ln683BJPlanned';

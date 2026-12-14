@@ -1,0 +1,15 @@
+/* GC3: all rules scoped to the Google settings panel. */
+#settingsModal .lnGC3Panel{display:grid;gap:12px;padding:8px;color:var(--color-text);min-width:0}
+#settingsModal .lnGC3Hint,#settingsModal .lnGC3Status{margin:0;color:var(--color-text-secondary);font-size:.88rem;line-height:1.45;overflow-wrap:anywhere}
+#settingsModal .lnGC3Actions{display:flex;flex-wrap:wrap;gap:8px}
+#settingsModal .lnGC3Button{box-sizing:border-box;min-height:44px;display:inline-flex;align-items:center;justify-content:center;flex:1 1 auto;padding:10px 12px;border:1px solid var(--color-border);border-radius:11px;background:var(--color-background);color:var(--color-text);font:inherit;text-decoration:none;text-align:center;white-space:normal;cursor:pointer}
+#settingsModal .lnGC3Button:disabled{opacity:.55;cursor:default}
+#settingsModal .lnGC3Launch:empty{display:none}
+#settingsModal .lnGC3List,#settingsModal .lnGC3Details{display:grid;gap:10px}
+#settingsModal .lnGC3Account{display:grid;gap:10px;padding:12px;border:1px solid var(--color-border);border-radius:12px;min-width:0}
+#settingsModal .lnGC3Account strong{overflow-wrap:anywhere}
+#settingsModal .lnGC3Sources{display:grid;gap:8px;margin:0;padding:10px;border:1px solid var(--color-border);border-radius:10px;min-width:0}
+#settingsModal .lnGC3Source{display:flex;align-items:center;gap:10px;min-height:40px;overflow-wrap:anywhere}
+#settingsModal .lnGC3Source input{flex:0 0 20px;width:20px;height:20px;accent-color:var(--color-accent)}
+#settingsModal .lnGC3Confirm{display:grid;gap:8px}
+#settingsModal .lnGC3Confirm p{margin:0;line-height:1.4}
