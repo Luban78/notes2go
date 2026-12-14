@@ -10,30 +10,33 @@ public final class NotificationPolicy699DCWTest {
     List<Integer> rows=new ArrayList<>();
     for(int i=1;i<=20;i++) {
       rows.add(i);
-      List<Integer> v=LubaNoteNotificationPolicy699DCW.visible(rows,1);
-      eq(v.size(),Math.min(7,i));
+      List<Integer> v=LubaNoteNotificationPolicy699DCW.visible(rows,0);
+      eq(v.size(),Math.min(9,i));
       eq(v.get(v.size()-1),i);
       eq(rows.size(),i);
     }
     rows.remove(Integer.valueOf(20));
-    eq(LubaNoteNotificationPolicy699DCW.visible(rows,1),Arrays.asList(13,14,15,16,17,18,19));
+    eq(LubaNoteNotificationPolicy699DCW.visible(rows,0),Arrays.asList(11,12,13,14,15,16,17,18,19));
     rows.remove(Integer.valueOf(1));
-    eq(LubaNoteNotificationPolicy699DCW.visible(rows,1),Arrays.asList(13,14,15,16,17,18,19));
+    eq(LubaNoteNotificationPolicy699DCW.visible(rows,0),Arrays.asList(11,12,13,14,15,16,17,18,19));
     eq(LubaNoteNotificationPolicy699DCW.visible(Arrays.asList(1,2),0),Arrays.asList(1,2));
     eq(LubaNoteNotificationPolicy699DCW.visible(Arrays.asList(1,2),8),Arrays.asList(2));
+    eq(LubaNoteNotificationPolicy699DCW.capacity(0),9);
+    eq(LubaNoteNotificationPolicy699DCW.capacity(1),8);
+    eq(LubaNoteNotificationPolicy699DCW.capacity(2),7);
     for(int i=0;i<100;i++) {
       List<Integer> v=LubaNoteNotificationPolicy699DCW.visible(rows,0);
-      eq(v,Arrays.asList(13,14,15,16,17,18,19));
+      eq(v,Arrays.asList(11,12,13,14,15,16,17,18,19));
     }
     List<Integer> migrated=LubaNoteNotificationPolicy699DCW.prependMissing(
       Arrays.asList(1,2,2,3,4,5,6),Arrays.asList(5,6,7,8,9,10,11,12));
     eq(migrated,Arrays.asList(1,2,3,4,5,6,7,8,9,10,11,12));
     eq(LubaNoteNotificationPolicy699DCW.prependMissing(migrated,migrated),migrated);
     for(int total=12;total>=0;total--) {
-      List<Integer> v=LubaNoteNotificationPolicy699DCW.visible(migrated,1);
+      List<Integer> v=LubaNoteNotificationPolicy699DCW.visible(migrated,0);
       eq(migrated.size(),total);
-      eq(v.size(),Math.min(7,total));
-      eq(LubaNoteNotificationPolicy699DCW.hiddenCount(total,v.size()),Math.max(0,total-7));
+      eq(v.size(),Math.min(9,total));
+      eq(LubaNoteNotificationPolicy699DCW.hiddenCount(total,v.size()),Math.max(0,total-9));
       if(total>0) {
         eq(v.get(v.size()-1),total);
         migrated.remove(Integer.valueOf(total));
@@ -59,6 +62,6 @@ public final class NotificationPolicy699DCWTest {
     current.remove(1);
     eq(LubaNoteNotificationPolicy699DCW.selectedOccurrences(current,selected),Arrays.asList());
     eq(current.size(),2);
-    System.out.println("699DCW4 policy PASS (exact selected occurrence, reused ID, recurrence and refill)");
+    System.out.println("699DCW6 policy PASS (nine visible, overflow, refill, recurrence, exact selection)");
   }
 }

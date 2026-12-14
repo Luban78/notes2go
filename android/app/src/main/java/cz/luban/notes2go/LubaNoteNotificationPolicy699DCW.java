@@ -7,9 +7,9 @@ import java.util.List;
 final class LubaNoteNotificationPolicy699DCW {
   private LubaNoteNotificationPolicy699DCW() {}
   static int capacity(int otherNotifications) {
-    // At most 7 individual alerts + one summary, with room for OEM grouping.
-    // Always retain a slot for a new alert even if unrelated notifications fill the shade.
-    return Math.max(1, Math.min(7, 8 - Math.max(0, otherNotifications)));
+    // Nine children plus one explicit group parent fit the observed ten-slot budget.
+    // Reserve room for other active app notifications; keep a slot for a fresh alert.
+    return Math.max(1, Math.min(9, 9 - Math.max(0, otherNotifications)));
   }
   // Previously hidden legacy deliveries precede the already tracked queue.
   // Never duplicate an ID, and preserve the established order of tracked rows.

@@ -227,6 +227,7 @@ public final class LubaNoteNotificationQueue699DCW {
       PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
   }
   private static final String SUMMARY_TOTAL="lubanoteQueueTotal699DCW";
+  private static final String SUMMARY_HIDDEN="lubanoteQueueHidden699DCW6";
   private static Notification summary(Context c,LinkedHashMap<Integer,JSONObject> rows,
       List<Integer> wanted,int hidden) {
     int total=rows.size();
@@ -238,15 +239,16 @@ public final class LubaNoteNotificationQueue699DCW {
     if(hidden>0) style.setSummaryText("Další v seznamu: "+hidden);
     android.os.Bundle metadata=new android.os.Bundle();
     metadata.putInt(SUMMARY_TOTAL,total);
-    metadata.putInt("queueUiVersion",5);
+    metadata.putInt(SUMMARY_HIDDEN,hidden);
+    metadata.putInt("queueUiVersion",6);
     return new NotificationCompat.Builder(c,"reminders")
       .setSmallIcon(R.drawable.ic_stat_lubanote).setContentTitle("Nevyřízené připomínky: "+total)
-      .setContentText(hidden>0?"Další v seznamu: "+hidden+" – klepnutím zobrazíš všechny.":"Klepnutím zobrazíš všechny.")
+      .setContentText("Celkem: "+total+(hidden>0?" · dalších v seznamu: "+hidden:"")+" – klepnutím zobrazíš všechny.")
       .setStyle(style).setGroup(GROUP).setGroupSummary(true)
       .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
-      // Hidden count avoids double-counting individual alerts on compatible launchers.
-      // OEM lockscreen badges may still count physical notifications only.
-      .setNumber(hidden).addExtras(metadata).setContentIntent(tap).setDeleteIntent(dismiss(c,SUMMARY))
+      // Report the complete unread count, not the physical child count.
+      // SystemUI/launcher can still choose its own badge rendering.
+      .setNumber(total).addExtras(metadata).setContentIntent(tap).setDeleteIntent(dismiss(c,SUMMARY))
       .setAutoCancel(false).setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build();
   }
@@ -260,7 +262,7 @@ public final class LubaNoteNotificationQueue699DCW {
       LinkedHashMap<Integer,JSONObject> rows,List<Integer> wanted,StatusBarNotification[] active,
       int posted,int force) {
     Set<Integer> present=new HashSet<>();
-    int oldSummary=-1,oldTotal=-1,oldUi=-1;
+    int oldHidden=-1,oldTotal=-1,oldUi=-1,oldNumber=-1;
     boolean legacySummary=false;
     Map<Integer,Notification> existing=new HashMap<>();
     for(StatusBarNotification s:active) {
@@ -271,7 +273,8 @@ public final class LubaNoteNotificationQueue699DCW {
         legacySummary=!GROUP.equals(s.getNotification().getGroup()) ||
           !"reminders".equals(s.getNotification().getChannelId()) ||
           (s.getNotification().flags & Notification.FLAG_GROUP_SUMMARY)==0;
-        oldSummary=s.getNotification().number;
+        oldNumber=s.getNotification().number;
+        oldHidden=s.getNotification().extras.getInt(SUMMARY_HIDDEN,-1);
         oldTotal=s.getNotification().extras.getInt(SUMMARY_TOTAL,-1);
         oldUi=s.getNotification().extras.getInt("queueUiVersion",0);
       }
@@ -293,8 +296,8 @@ public final class LubaNoteNotificationQueue699DCW {
     int hidden=LubaNoteNotificationPolicy699DCW.hiddenCount(rows.size(),wanted.size());
     if(rows.isEmpty()) {
       nm.cancel(SUMMARY);
-    } else if(legacySummary || regrouped || posted>0 || hidden!=oldSummary ||
-        rows.size()!=oldTotal || oldUi!=5 || force==SUMMARY) {
+    } else if(legacySummary || regrouped || posted>0 || hidden!=oldHidden ||
+        rows.size()!=oldTotal || rows.size()!=oldNumber || oldUi!=6 || force==SUMMARY) {
       // One real group parent, not an independent summary card. Always silent.
       nm.notify(SUMMARY,summary(c,rows,wanted,hidden));
     }
@@ -446,7 +449,7 @@ public final class LubaNoteNotificationQueue699DCW {
   // Read-only: never migrate, restore or post notifications from diagnostics.
   static String diagnosticReport(Context c) {
     synchronized(LubaNoteRemoteAlarm692O.class) {
-      StringBuilder out=new StringBuilder("DELIVERED QUEUE / 699D-CW5\n");
+      StringBuilder out=new StringBuilder("DELIVERED QUEUE / 699D-CW6\n");
       try {
         NotificationManager nm=manager(c);
         if(nm==null || Build.VERSION.SDK_INT<26) return out.append("queueUnavailable\n").toString();
@@ -457,7 +460,7 @@ public final class LubaNoteNotificationQueue699DCW {
         StatusBarNotification[] active=nm.getActiveNotifications();
         List<Integer> wanted=visible(rows,active);
         Set<Integer> shown=new HashSet<>();
-        int duplicates=0,untracked=0,summaryTotal=-1,summaryHidden=-1,ungrouped=0;
+        int duplicates=0,untracked=0,summaryTotal=-1,summaryHidden=-1,summaryNumber=-1,ungrouped=0;
         boolean groupedSummary=false;
         Set<Integer> rawSeen=new HashSet<>();
         JSONArray raw=new JSONArray(prefs(c).getString(ROWS,"[]"));
@@ -469,7 +472,8 @@ public final class LubaNoteNotificationQueue699DCW {
           int id=sbn.getId();
           if(id==SUMMARY && sbn.getTag()==null) {
             summaryTotal=sbn.getNotification().extras.getInt(SUMMARY_TOTAL,-1);
-            summaryHidden=sbn.getNotification().number;
+            summaryNumber=sbn.getNotification().number;
+            summaryHidden=sbn.getNotification().extras.getInt(SUMMARY_HIDDEN,-1);
             groupedSummary=GROUP.equals(sbn.getNotification().getGroup()) &&
               (sbn.getNotification().flags & Notification.FLAG_GROUP_SUMMARY)!=0;
           } else if(reminder(sbn.getNotification())) {
@@ -501,6 +505,8 @@ public final class LubaNoteNotificationQueue699DCW {
           .append("queueUntrackedVisible=").append(untracked).append("\n")
           .append("queueSummaryTotal=").append(summaryTotal).append("\n")
           .append("queueSummaryHidden=").append(summaryHidden).append("\n")
+          .append("queueSummaryNumber=").append(summaryNumber).append("\n")
+          .append("queueVisibleCapacity=").append(LubaNoteNotificationPolicy699DCW.capacity(other(rows,active))).append("\n")
           .append("queueGroupSummary=").append(groupedSummary).append("\n")
           .append("queueUngroupedVisible=").append(ungrouped).append("\n");
       } catch(Exception ignored) {out.append("queueReadUnavailable\n");}
