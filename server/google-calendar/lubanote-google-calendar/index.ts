@@ -1,0 +1,141 @@
+// GC1: account connection and calendar selection only. No note or alarm writes.
+const env=(key:string)=>Deno.env.get(key)||'';
+const base=env('SUPABASE_URL').replace(/\/$/,'');
+const anon=env('SUPABASE_ANON_KEY'), service=env('SUPABASE_SERVICE_ROLE_KEY');
+const client=env('GOOGLE_CALENDAR_CLIENT_ID'), secret=env('GOOGLE_CALENDAR_CLIENT_SECRET');
+const redirect=env('GOOGLE_CALENDAR_REDIRECT_URI'), keyB64=env('GOOGLE_CALENDAR_TOKEN_KEY_BASE64');
+const origins=new Set(['https://app.lubanote.com','https://test.lubanote.com','https://www.lubanote.com','https://localhost','http://localhost','capacitor://localhost']);
+const scopes=['openid','email','https://www.googleapis.com/auth/calendar.calendarlist.readonly','https://www.googleapis.com/auth/calendar.events.readonly'];
+const accountTable='lubanote_google_calendar_accounts', stateTable='lubanote_google_calendar_states';
+const enc=new TextEncoder(), dec=new TextDecoder();
+const eq=(s:string)=>encodeURIComponent(s);
+const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
+function b64(bytes:Uint8Array){return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function unb64(s:string){return Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));}
+async function hash(s:string){return new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s)));}
+async function stateHash(s:string){return Array.from(await hash(s),b=>b.toString(16).padStart(2,'0')).join('');}
+function cors(req:Request){const o=req.headers.get('origin')||'';return {'Access-Control-Allow-Origin':origins.has(o)?o:'null','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Vary':'Origin','Cache-Control':'no-store'};}
+function json(req:Request,status:number,body:unknown){return new Response(JSON.stringify(body),{status,headers:{...cors(req),'content-type':'application/json'}});}
+function page(ok:boolean){const message=ok?'Google účet je připojen. Vrať se do LubaNote a obnov seznam účtů.':'Připojení nebylo dokončeno. Vrať se do LubaNote a zkus to znovu.';
+  return new Response('<!doctype html><html lang="cs"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LubaNote</title><body><h1>LubaNote – Google Kalendář</h1><p>'+message+'</p></body></html>',{status:ok?200:400,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'",'x-content-type-options':'nosniff'}});}
+async function db(path:string,method='GET',body?:unknown,prefer?:string){
+  const headers:Record<string,string>={apikey:service,authorization:'Bearer '+service,'content-type':'application/json'};
+  if(prefer)headers.Prefer=prefer;
+  const r=await fetch(base+'/rest/v1/'+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
+  if(!r.ok)throw Error('DB_FAILED');
+  return r.status===204?null:await r.json();
+}
+async function owner(req:Request){
+  const authorization=req.headers.get('authorization')||'';
+  if(!/^Bearer\s+\S+$/i.test(authorization))return null;
+  const r=await fetch(base+'/auth/v1/user',{headers:{authorization,apikey:anon},signal:AbortSignal.timeout(7000)});
+  if(!r.ok)return null;
+  const u=await r.json();return typeof u.id==='string'&&/^[0-9a-f-]{36}$/i.test(u.id)?u.id:null;
+}
+async function tokenKey(){
+  const raw=unb64(keyB64);
+  if(raw.length!==32)throw Error('NOT_CONFIGURED');
+  return crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
+}
+const aad=(uid:string,sub:string)=>enc.encode('LubaNote/GC1/'+uid+'/'+sub);
+async function seal(value:string,uid:string,sub:string){
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(uid,sub)},await tokenKey(),enc.encode(value));
+  return 'v1.'+b64(iv)+'.'+b64(new Uint8Array(ct));
+}
+async function open(cipher:string,uid:string,sub:string){
+  const [v,iv,ct]=cipher.split('.');
+  if(v!=='v1'||!iv||!ct)throw Error('TOKEN_INVALID');
+  return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(iv),additionalData:aad(uid,sub)},await tokenKey(),unb64(ct)));
+}
+async function token(params:Record<string,string>){
+  const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({...params,client_id:client,client_secret:secret}),signal:AbortSignal.timeout(15000)});
+  if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.error==='invalid_grant'?'RECONNECT_REQUIRED':'GOOGLE_TOKEN_FAILED');}
+  const d=await r.json();if(typeof d.access_token!=='string')throw Error('GOOGLE_TOKEN_FAILED');return d;
+}
+async function google(url:string,access:string){
+  const r=await fetch(url,{headers:{authorization:'Bearer '+access},signal:AbortSignal.timeout(15000)});
+  if(!r.ok)throw Error(r.status===401?'RECONNECT_REQUIRED':'GOOGLE_API_FAILED');return r.json();
+}
+const accountFilter=(uid:string,sub:string)=>accountTable+'?user_id=eq.'+eq(uid)+'&google_sub=eq.'+eq(sub);
+async function getAccount(uid:string,sub:string){
+  const rows=await db(accountFilter(uid,sub)+'&select=google_sub,email,refresh_cipher,selected_calendars&limit=1');
+  if(!rows?.length)throw Error('ACCOUNT_NOT_FOUND');return rows[0];
+}
+async function calendars(uid:string,sub:string){
+  const a=await getAccount(uid,sub);
+  const t=await token({grant_type:'refresh_token',refresh_token:await open(a.refresh_cipher,uid,sub)});
+  if(typeof t.refresh_token==='string'&&t.refresh_token){
+    await db(accountFilter(uid,sub)+'&refresh_cipher=eq.'+eq(a.refresh_cipher),'PATCH',{refresh_cipher:await seal(t.refresh_token,uid,sub)});
+  }
+  const result=[];let next='';
+  for(let page=0;page<20;page++){
+    const p=new URLSearchParams({maxResults:'250',minAccessRole:'reader',showHidden:'true'});
+    if(next)p.set('pageToken',next);
+    const data=await google('https://www.googleapis.com/calendar/v3/users/me/calendarList?'+p,t.access_token);
+    for(const c of data.items||[]) if(typeof c.id==='string'&&!c.deleted) result.push({id:c.id,name:String(c.summaryOverride||c.summary||c.id),color:c.backgroundColor||null,primary:c.primary===true,timeZone:c.timeZone||null,selected:a.selected_calendars.includes(c.id)});
+    next=data.nextPageToken||'';if(!next)return result;
+  }
+  throw Error('CALENDAR_LIST_TOO_LARGE');
+}
+async function callback(req:Request){
+  const p=new URL(req.url).searchParams, state=p.get('state')||'';
+  if(!/^[A-Za-z0-9_-]{43}$/.test(state))return page(false);
+  // One-time atomic consume; no owner ID from the browser is trusted.
+  const rows=await db(stateTable+'?state_hash=eq.'+await stateHash(state)+'&expires_at=gt.'+eq(new Date().toISOString()),'DELETE',undefined,'return=representation');
+  if(rows?.length!==1||p.has('error')||!p.get('code'))return page(false);
+  const s=rows[0];
+  const t=await token({grant_type:'authorization_code',code:p.get('code')!,redirect_uri:redirect,code_verifier:s.verifier});
+  if(typeof t.refresh_token!=='string'||!t.refresh_token)return page(false);
+  const granted=new Set(String(t.scope||'').split(/\s+/));
+  if(!scopes.slice(2).every(scope=>granted.has(scope)))return page(false);
+  const g=await google('https://openidconnect.googleapis.com/v1/userinfo',t.access_token);
+  if(typeof g.sub!=='string'||!g.sub||typeof g.email!=='string'||g.email_verified!==true)return page(false);
+  // Preserve existing calendar selections on reconnection (do not reset).
+  await db(accountTable+'?on_conflict=user_id,google_sub','POST',{user_id:s.user_id,google_sub:g.sub,email:g.email,refresh_cipher:await seal(t.refresh_token,s.user_id,g.sub),updated_at:new Date().toISOString()},'resolution=merge-duplicates,return=minimal');
+  return page(true);
+}
+Deno.serve(async(req:Request)=>{
+  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors(req)});
+  const configured=base&&anon&&service&&client&&secret&&redirect.startsWith('https://')&&keyB64;
+  if(req.method==='GET'){
+    if(!configured)return page(false);
+    try{return await callback(req);}catch{return page(false);}
+  }
+  if(req.method!=='POST')return json(req,405,{ok:false,error:'METHOD_NOT_ALLOWED'});
+  if(!configured)return json(req,503,{ok:false,error:'NOT_CONFIGURED'});
+  try{
+    const uid=await owner(req);if(!uid)return json(req,401,{ok:false,error:'AUTH_REQUIRED'});
+    const raw=await req.text();if(raw.length>64000)return json(req,413,{ok:false,error:'PAYLOAD_TOO_LARGE'});
+    let body;try{body=JSON.parse(raw);}catch{return json(req,400,{ok:false,error:'BAD_REQUEST'});}
+    if(body?.action==='start'){
+      await tokenKey();const state=random(),verifier=random();
+      await db(stateTable+'?on_conflict=user_id','POST',{user_id:uid,state_hash:await stateHash(state),verifier,expires_at:new Date(Date.now()+10*60000).toISOString()},'resolution=merge-duplicates,return=minimal');
+      const p=new URLSearchParams({client_id:client,redirect_uri:redirect,response_type:'code',scope:scopes.join(' '),access_type:'offline',prompt:'consent select_account',state,code_challenge:b64(await hash(verifier)),code_challenge_method:'S256'});
+      return json(req,200,{ok:true,url:'https://accounts.google.com/o/oauth2/v2/auth?'+p});
+    }
+    if(body?.action==='accounts'){
+      const accounts=await db(accountTable+'?user_id=eq.'+eq(uid)+'&select=google_sub,email,selected_calendars,updated_at&order=email.asc');
+      return json(req,200,{ok:true,accounts});
+    }
+    const sub=body?.accountId;
+    if(typeof sub!=='string'||!sub||sub.length>255)return json(req,400,{ok:false,error:'BAD_ACCOUNT'});
+    if(body.action==='calendars')return json(req,200,{ok:true,calendars:await calendars(uid,sub)});
+    if(body.action==='select'){
+      if(!Array.isArray(body.ids)||body.ids.length>250||!body.ids.every((id:unknown)=>typeof id==='string'&&id.length>0&&id.length<=1024))return json(req,400,{ok:false,error:'BAD_CALENDARS'});
+      const available=new Set((await calendars(uid,sub)).map(c=>c.id));
+      const ids=[...new Set<string>(body.ids)];if(ids.some(id=>!available.has(id)))return json(req,400,{ok:false,error:'BAD_CALENDARS'});
+      const updated=await db(accountFilter(uid,sub),'PATCH',{selected_calendars:ids,updated_at:new Date().toISOString()},'return=representation');
+      if(!updated?.length)throw Error('ACCOUNT_NOT_FOUND');
+      return json(req,200,{ok:true,selected:ids});
+    }
+    if(body.action==='disconnect'){
+      await db(accountFilter(uid,sub),'DELETE');return json(req,200,{ok:true});
+    }
+    return json(req,400,{ok:false,error:'UNKNOWN_ACTION'});
+  }catch(e){
+    const code=e instanceof Error?e.message:'FAILED';
+    const safe=['NOT_CONFIGURED','ACCOUNT_NOT_FOUND','RECONNECT_REQUIRED','GOOGLE_API_FAILED','GOOGLE_TOKEN_FAILED','CALENDAR_LIST_TOO_LARGE','DB_FAILED','TOKEN_INVALID'];
+    return json(req,code==='ACCOUNT_NOT_FOUND'?404:503,{ok:false,error:safe.includes(code)?code:'CALENDAR_SERVICE_FAILED'});
+  }
+});

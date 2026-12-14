@@ -1,0 +1,14 @@
+# GC1 – Google Kalendář, bezpečný základ
+Zatím pouze backend připojení účtu, výběr kalendářů a odpojení. Žádné načítání událostí do Plánu, nové alarmy, klientské UI ani změny produkce. Samostatná větev nad CW9.
+## Jednorázová konfigurace správce
+- V Google Cloud Console povolit Google Calendar API, nastavit OAuth consent a vytvořit OAuth client typu Web application. Přidat testovací Google účty (firemní pouze pokud to dovolují pravidla správce).
+- Registrovat přesnou HTTPS callback adresu, např. https://api.lubanote.com/functions/v1/lubanote-google-calendar (pouze po ověření routování). OAuth callback je GET bez Supabase JWT; musí dosáhnout funkce. Neukládat query string callbacku do přístupových logů. Ostatní akce jsou POST s ověřeným Supabase uživatelem.
+- Do neveřejného serverového env zadat GOOGLE_CALENDAR_CLIENT_ID, GOOGLE_CALENDAR_CLIENT_SECRET, GOOGLE_CALENDAR_REDIRECT_URI, GOOGLE_CALENDAR_TOKEN_KEY_BASE64 (32 náhodných bajtů v Base64, např. openssl rand -base64 32). Klíč zálohovat bezpečně; nezveřejňovat ani nevkládat do chatu.
+- Použít oddělené testovací prostředí, spustit GC1_schema.sql, přidat funkci a compose override ke stávajícím override souborům, nikdy nenahrazovat FCM konfiguraci. Ověřit gateway a Edge runtime; nedeaktivovat ověřování JWT globálně. Případná výjimka JWT pouze pro tuto funkci (POST vždy ověřuje uživatele přes auth/v1/user).
+- Zatím žádný automatický instalační skript: je potřeba ověřit konkrétní gateway a konfiguraci běžícího LubaServeru.
+## API (POST JSON, přihlášení LubaNote)
+start -> URL k otevření v externím systémovém prohlížeči, accounts -> připojené účty (bez tokenů), calendars + accountId -> čitelný seznam kalendářů, select + accountId + ids -> uložit výběr, disconnect + accountId -> odstranit místní grant. Odpojení nemaže Google události; případné zrušení oprávnění na straně Googlu provede uživatel v Google účtu (může zasáhnout další propojení stejného OAuth klienta). Každý účet je oddělen podle ID LubaNote a Google sub; výběr Google účtu nemění login LubaNote.
+## Před zapnutím
+Ověřit izolaci dvou LubaNote účtů, souběžné připojení dvou Google účtů, zamítnutý souhlas, expirovaný/opakovaně použitý state, odpojení, obnovu tokenu, přístup s chybným JWT, zamítnutí nepovolených kalendářů, funkčnost na APK/PWA/PC. Testovací režim externí Google aplikace obvykle vydává refresh token na 7 dní; pro dlouhodobý provoz ověřit Google požadavky na publikaci a citlivé scopes. Firemní data nejsou v této etapě synchronizována do poznámek.
+## Následující etapy
+Nastavení (výběr účtů/kalendářů v existující sekci), načtení událostí s opakováním a časovými pásmy, oddělená projekce v existujícím Plánu bez kopírování do poznámek, izolovaný offline cache podle LubaNote účtu, až poté oznámení a zrušení/přesun alarmů. Ověřit souhlas s přenosem firemních dat, minimalizaci obsahu, ochranu dat včetně E2E a odstranění cache po odpojení. Žádné zapisování do Google Kalendáře v první verzi.
