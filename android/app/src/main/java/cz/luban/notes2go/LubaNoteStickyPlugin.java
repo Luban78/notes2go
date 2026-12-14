@@ -24,6 +24,17 @@ public class LubaNoteStickyPlugin extends Plugin {
   }
 
   @PluginMethod
+  public void openDeliveredQueue699DCW8(PluginCall call) {
+    if(!(getActivity() instanceof MainActivity)) {call.reject("LubaNote activity unavailable");return;}
+    MainActivity activity=(MainActivity)getActivity();
+    activity.runOnUiThread(()->{
+      if(activity.isFinishing()) {call.reject("LubaNote activity closing");return;}
+      try {activity.otevriSpravuDorucenych699DCW8();call.resolve();}
+      catch(RuntimeException e) {call.reject("Reminder queue unavailable");}
+    });
+  }
+
+  @PluginMethod
   public void activate(PluginCall call) {
     Integer id = call.getInt("id");
     if (id == null || id <= 0) {

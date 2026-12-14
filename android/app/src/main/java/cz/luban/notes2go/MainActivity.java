@@ -190,6 +190,10 @@ public class MainActivity extends BridgeActivity {
   // CW3: Show the queue inside the real LubaNote Activity, using the same
   // live theme variables as the existing exit confirmation.
   private Dialog frontaDialog699DCW3;
+  // CW8: The existing queue is reachable from the reminder screen, too.
+  void otevriSpravuDorucenych699DCW8() {
+    otevriFrontu699DCW3(new Intent().setAction("cz.luban.notes2go.OPEN_DELIVERED_QUEUE_699DCW3"));
+  }
   private void otevriFrontu699DCW3(Intent intent) {
     if(intent==null || !"cz.luban.notes2go.OPEN_DELIVERED_QUEUE_699DCW3".equals(intent.getAction())) return;
     intent.setAction(null);
@@ -205,7 +209,7 @@ public class MainActivity extends BridgeActivity {
     root.setOrientation(LinearLayout.VERTICAL);
     root.setPadding(px699DBZ(18),px699DBZ(18),px699DBZ(18),px699DBZ(14));
     TextView title=new TextView(this);
-    title.setText("Připomínky · "+rows.size());
+    title.setText("Doručená oznámení · "+rows.size());
     title.setTextSize(21);title.setTypeface(null,Typeface.BOLD);
     root.addView(title);
     TextView hint=new TextView(this);
@@ -278,9 +282,7 @@ public class MainActivity extends BridgeActivity {
     remove.setOnClickListener(v->{
       if(selected.isEmpty()) return;
       java.util.Map<Integer,Long> confirmed=new java.util.LinkedHashMap<>(selected);
-      new android.app.AlertDialog.Builder(this).setTitle("Odstranit oznámení?")
-        .setMessage("Odstraní se pouze "+confirmed.size()+" vybraných doručených oznámení. Poznámky a budoucí alarmy zůstanou beze změny.")
-        .setNegativeButton("Zrušit",null).setPositiveButton("Odstranit",(d,w)->{
+      potvrdOdstraneniDorucenych699DCW8(colors,confirmed.size(),()->{
           int n=LubaNoteNotificationQueue699DCW.discardSelected699DCW4(this,confirmed);
           if(n<0) {
             android.widget.Toast.makeText(this,"Odstranění se nepodařilo. Zkus znovu.",android.widget.Toast.LENGTH_LONG).show();
@@ -289,7 +291,7 @@ public class MainActivity extends BridgeActivity {
           dialog.dismiss();
           android.widget.Toast.makeText(this,"Odstraněno oznámení: "+n,android.widget.Toast.LENGTH_SHORT).show();
           otevriFrontu699DCW3(new Intent().setAction("cz.luban.notes2go.OPEN_DELIVERED_QUEUE_699DCW3"));
-        }).show();
+        });
     });
     TextView close=new TextView(this);
     close.setText("Zavřít");close.setGravity(Gravity.CENTER);close.setTextSize(16);
@@ -342,6 +344,48 @@ public class MainActivity extends BridgeActivity {
     };
     readTheme.run();
     new Handler(Looper.getMainLooper()).postDelayed(readTheme,1200);
+  }
+
+  // Match the live palette already loaded by the queue; no system AlertDialog.
+  private void potvrdOdstraneniDorucenych699DCW8(int[] colors,int count,Runnable confirmed) {
+    if(isFinishing()) return;
+    Dialog confirm=new Dialog(this);
+    confirm.requestWindowFeature(Window.FEATURE_NO_TITLE);
+    LinearLayout root=new LinearLayout(this);
+    root.setOrientation(LinearLayout.VERTICAL);
+    root.setPadding(px699DBZ(18),px699DBZ(18),px699DBZ(18),px699DBZ(16));
+    root.setBackground(pozadi699DBZ(colors[0],colors[3],22f));
+    TextView title=new TextView(this);
+    title.setText("Odstranit oznámení?");
+    title.setTextSize(20);title.setTypeface(null,Typeface.BOLD);title.setTextColor(colors[1]);
+    root.addView(title);
+    TextView message=new TextView(this);
+    message.setText("Počet oznámení k odstranění: "+count+". Poznámky a budoucí alarmy zůstanou beze změny.");
+    message.setTextSize(15);message.setTextColor(colors[2]);
+    message.setPadding(0,px699DBZ(10),0,px699DBZ(18));root.addView(message);
+    LinearLayout buttons=new LinearLayout(this);
+    buttons.setOrientation(LinearLayout.HORIZONTAL);root.addView(buttons);
+    TextView cancel=new TextView(this),remove=new TextView(this);
+    cancel.setText("Zrušit");remove.setText("Odstranit");
+    for(TextView button:new TextView[]{cancel,remove}) {
+      button.setTextSize(15);button.setTypeface(null,Typeface.BOLD);
+      button.setGravity(Gravity.CENTER);button.setClickable(true);button.setFocusable(true);
+    }
+    cancel.setTextColor(colors[1]);cancel.setBackground(pozadi699DBZ(colors[0],colors[3],12f));
+    remove.setTextColor(colors[5]);remove.setBackground(pozadi699DBZ(colors[4],colors[4],12f));
+    LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,px699DBZ(44),1f);
+    left.rightMargin=px699DBZ(8);buttons.addView(cancel,left);
+    buttons.addView(remove,new LinearLayout.LayoutParams(0,px699DBZ(44),1f));
+    cancel.setOnClickListener(v->confirm.dismiss());
+    remove.setOnClickListener(v->{confirm.dismiss();confirmed.run();});
+    confirm.setContentView(root);confirm.show();
+    Window window=confirm.getWindow();
+    if(window!=null) {
+      window.setBackgroundDrawableResource(android.R.color.transparent);
+      window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setDimAmount(.58f);
+      window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels-px699DBZ(32),
+        px699DBZ(420)),ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
   }
 
   /* 685Q: Pouze RAM, nikdy soubor. Snímek celého okna z doby odchodu.

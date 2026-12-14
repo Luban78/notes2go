@@ -20,6 +20,23 @@
   const remindersButton =
     document.getElementById("remindersModuleButton");
 
+  const deliveredQueueButton =
+    document.getElementById("deliveredQueueButton699DCW8");
+
+  const deliveredQueuePlugin = () =>
+    window.Capacitor?.getPlatform?.() === "android"
+      ? window.Capacitor?.Plugins?.LubaNoteSticky : null;
+
+  deliveredQueueButton?.addEventListener("click", async () => {
+    const native = deliveredQueuePlugin();
+    if (typeof native?.openDeliveredQueue699DCW8 !== "function") return;
+    try { await native.openDeliveredQueue699DCW8(); }
+    catch (_) {
+      if (typeof zobrazZpravuAplikace === "function")
+        zobrazZpravuAplikace("Doručená oznámení", "Správu se nepodařilo otevřít.");
+    }
+  });
+
   const plannerCalendarTabButton =
     document.getElementById("plannerCalendarTabButton");
 
@@ -186,6 +203,10 @@
 
     setActiveModule(plannerButton);
     setPlannerSubtab(remindersButton);
+
+    if (deliveredQueueButton)
+      deliveredQueueButton.hidden =
+        typeof deliveredQueuePlugin()?.openDeliveredQueue699DCW8 !== "function";
 
     renderRemindersScreen();
   });
