@@ -190,10 +190,6 @@ public class MainActivity extends BridgeActivity {
   // CW3: Show the queue inside the real LubaNote Activity, using the same
   // live theme variables as the existing exit confirmation.
   private Dialog frontaDialog699DCW3;
-  // CW8: The existing queue is reachable from the reminder screen, too.
-  void otevriSpravuDorucenych699DCW8() {
-    otevriFrontu699DCW3(new Intent().setAction("cz.luban.notes2go.OPEN_DELIVERED_QUEUE_699DCW3"));
-  }
   private void otevriFrontu699DCW3(Intent intent) {
     if(intent==null || !"cz.luban.notes2go.OPEN_DELIVERED_QUEUE_699DCW3".equals(intent.getAction())) return;
     intent.setAction(null);
@@ -209,7 +205,7 @@ public class MainActivity extends BridgeActivity {
     root.setOrientation(LinearLayout.VERTICAL);
     root.setPadding(px699DBZ(18),px699DBZ(18),px699DBZ(18),px699DBZ(14));
     TextView title=new TextView(this);
-    title.setText("Doručená oznámení · "+rows.size());
+    title.setText("Připomínky · "+rows.size());
     title.setTextSize(21);title.setTypeface(null,Typeface.BOLD);
     root.addView(title);
     TextView hint=new TextView(this);
