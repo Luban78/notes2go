@@ -4,111 +4,86 @@
 .lnGC4Refresh{border:1px solid var(--color-border);border-radius:9px;padding:8px 10px;background:var(--color-surface);color:var(--color-text);font:inherit;min-height:36px}
 .lnGC4Refresh:disabled{opacity:.55}
 .lnGC4Refresh[hidden]{display:none!important}
-/* GC6: one aligned grid for both external and native agenda rows.
- * The native swipe block and the Google direct row use identical tracks.
- * The last column is either the native menu or the Google source icon.
+/* GC8: list timeline, not a duration-proportional calendar.
+ * Native swipe rows keep their menu and use the same time gutter.
+ * Google records use a two-column wrapper and a compact theme-aware card.
  */
 #calendarDayItems,#dayDetailItems {
-  --ln-gc6-time: 4.65rem;
-  --ln-gc6-action: 60px;
-  --ln-gc6-gap: 8px;
+  --ln-gc8-time:3.55rem;
+  --ln-gc8-action:42px;
+  --ln-gc8-gap:8px;
 }
-#calendarDayItems > .calendarAgendaItem.lnGC5Row,
-#dayDetailItems > .calendarAgendaItem.lnGC5Row,
 #calendarDayItems > .calendarAgendaItem > .calendarAgendaSwipeContent,
 #dayDetailItems > .calendarAgendaItem > .calendarAgendaSwipeContent {
   display:grid!important;
-  grid-template-columns:var(--ln-gc6-time) minmax(0,1fr) var(--ln-gc6-action)!important;
+  grid-template-columns:var(--ln-gc8-time) minmax(0,1fr) var(--ln-gc8-action)!important;
   align-items:center!important;
-  gap:var(--ln-gc6-gap)!important;
-  box-sizing:border-box;
-  width:100%;
-  min-width:0;
-  min-height:44px;
-  padding-inline:4px!important;
-  text-align:left;
+  gap:var(--ln-gc8-gap)!important;
+  box-sizing:border-box;width:100%;min-width:0;min-height:44px;
+  padding-inline:4px!important;text-align:left;
 }
-#calendarDayItems > .calendarAgendaItem.lnGC5Row,
-#dayDetailItems > .calendarAgendaItem.lnGC5Row {
-  padding-block:var(--ln-pv-agenda-item-pad-y,8px)!important;
-  cursor:default;
-}
-#calendarDayItems > .calendarAgendaItem:not(.lnGC5Row):has(> .calendarAgendaSwipeContent),
-#dayDetailItems > .calendarAgendaItem:not(.lnGC5Row):has(> .calendarAgendaSwipeContent) {
-  display:block!important;
-  padding:0!important;
+#calendarDayItems > .calendarAgendaItem:not(.lnGC8Row):has(> .calendarAgendaSwipeContent),
+#dayDetailItems > .calendarAgendaItem:not(.lnGC8Row):has(> .calendarAgendaSwipeContent) {
+  display:block!important;padding:0!important;
 }
 #calendarDayItems .calendarAgendaItem .calendarAgendaTime,
 #dayDetailItems .calendarAgendaItem .calendarAgendaTime {
-  min-width:0;
-  box-sizing:border-box;
-  font:inherit;
-  font-weight:700;
-  line-height:1.2;
-  color:var(--color-accent);
-  white-space:normal;
+  min-width:0;box-sizing:border-box;font:inherit;font-weight:700;
+  line-height:1.2;color:var(--color-accent);white-space:normal;
 }
-.lnGC5Row .lnGC5Start,.lnGC5Row .lnGC5End {display:block}
-.lnGC5Row .lnGC5End {
-  font:inherit;
-  color:inherit;
-  margin-top:2px;
-  white-space:nowrap;
+#calendarDayItems > .calendarAgendaItem.lnGC8Row,
+#dayDetailItems > .calendarAgendaItem.lnGC8Row {
+  display:grid!important;
+  grid-template-columns:var(--ln-gc8-time) minmax(0,1fr)!important;
+  align-items:start!important;gap:var(--ln-gc8-gap)!important;
+  box-sizing:border-box;width:100%;min-width:0;
+  padding:4px 4px!important;cursor:default;
+  border-bottom:0;text-align:left;
 }
-.lnGC5Row .lnGC5Source {
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  justify-self:center;
-  width:20px;
-  height:20px;
-  min-width:20px;
+.lnGC8Row .lnGC5Time{padding-top:10px;font-variant-numeric:tabular-nums}
+.lnGC8Row .lnGC5Start{display:block;overflow-wrap:normal}
+.lnGC8Card{
+  --ln-gc8-marker:#4285f4;
+  display:grid;grid-template-columns:minmax(0,1fr) 32px;
+  align-items:center;gap:4px;box-sizing:border-box;
+  min-width:0;min-height:50px;
+  border-inline-start:3px solid var(--ln-gc8-marker);
+  border-radius:8px;padding:7px 3px 7px 9px;
+  background:var(--color-surface);
+  background:color-mix(in srgb,var(--color-surface) 94%,var(--ln-gc8-marker) 6%);
 }
-.lnGC5Row .lnGC5SourceIcon {
-  display:block;
-  width:18px!important;
-  height:18px!important;
-  max-width:18px!important;
-  max-height:18px!important;
-  flex:none;
+.lnGC8Card.lnGC8Task{--ln-gc8-marker:#34a853}
+.lnGC8Body{min-width:0;display:flex;flex-direction:column;gap:4px}
+.lnGC8Row .lnGC5Title{
+  min-width:0;max-width:100%;color:var(--color-text);
+  font:inherit;font-weight:600;line-height:1.25;white-space:normal;
+  overflow-wrap:anywhere;word-break:normal;text-align:left;
 }
-.lnGC5Row .lnGC5Title {
-  min-width:0;
-  max-width:100%;
-  color:var(--color-text);
-  font:inherit;
-  line-height:1.25;
-  white-space:normal;
-  overflow-wrap:anywhere;
-  word-break:normal;
-  text-align:left;
+.lnGC8Meta{
+  display:flex;align-items:baseline;gap:5px;flex-wrap:wrap;
+  color:var(--color-text-secondary);font-size:.82em;line-height:1.2;
 }
-@media(min-width:1100px) and (hover:hover) and (pointer:fine) {
-  #calendarDayItems,#dayDetailItems {
-    --ln-gc6-time:max(4.65rem,var(--ln-dpv-time-width,62px));
-    --ln-gc6-action:60px;
-    --ln-gc6-gap:var(--ln-dpv-item-gap,9px);
-  }
-  #calendarDayItems > .calendarAgendaItem.lnGC5Row,
-  #dayDetailItems > .calendarAgendaItem.lnGC5Row {
-    padding-block:var(--ln-dpv-item-pad-y,7px)!important;
-    min-height:var(--ln-dpv-item-min-height,48px);
-  }
-}
-@media(max-width:360px) {
-  #calendarDayItems,#dayDetailItems {
-    --ln-gc6-time:4.15rem;
-    --ln-gc6-action:54px;
-    --ln-gc6-gap:6px;
-  }
-}
-/* GC7: source icon before read-only menu; native titles stay aligned. */
-.lnGC7Actions{display:flex;align-items:center;justify-content:flex-end;gap:4px;min-width:0}
+.lnGC8End{font-variant-numeric:tabular-nums;white-space:nowrap}
+.lnGC8Provider{min-width:0;overflow-wrap:anywhere}
+.lnGC7Actions{display:flex;align-items:center;justify-content:center;min-width:0}
 #calendarDayItems .calendarAgendaSwipeContent > .calendarAgendaMenu,
 #dayDetailItems .calendarAgendaSwipeContent > .calendarAgendaMenu {justify-self:end}
 #calendarDayItems .lnGC7Menu,#dayDetailItems .lnGC7Menu{
   width:32px!important;min-width:0!important;height:40px;padding:0!important;
   display:flex;align-items:center;justify-content:center;color:var(--color-text-secondary);
+}
+@media(min-width:1100px) and (hover:hover) and (pointer:fine) {
+  #calendarDayItems,#dayDetailItems {
+    --ln-gc8-time:max(3.55rem,var(--ln-dpv-time-width,62px));
+    --ln-gc8-action:34px;
+    --ln-gc8-gap:var(--ln-dpv-item-gap,9px);
+  }
+}
+@media(max-width:360px) {
+  #calendarDayItems,#dayDetailItems {
+    --ln-gc8-time:3.35rem;--ln-gc8-action:36px;--ln-gc8-gap:6px;
+  }
+  .lnGC8Card{padding-inline-start:7px}
 }
 #dayDetailScreen .dayDetailHeader.lnGC6DayHeader {
   --ln-gc7-day-button:44px;

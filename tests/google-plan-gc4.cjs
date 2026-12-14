@@ -29,19 +29,24 @@ test('page traversal and refusal of partial result',async()=>{
  await assert.rejects(allPages(async token=>{if(token)throw Error('failed');return {items:[1],nextPageToken:'next'};}),/failed/);
 });
 
-test('GC7 Google rows align with native swipe columns and keep menu space',()=>{
+test('GC8 timeline uses start gutter, card title and end metadata; native rows keep swipe menu',()=>{
  const fs=require('node:fs'),path=require('node:path');
  const js=fs.readFileSync(path.join(__dirname,'../googlePlanGC4.js'),'utf8');
  const css=fs.readFileSync(path.join(__dirname,'../googlePlanGC4.css'),'utf8');
  const render=js.slice(js.indexOf('  function renderRow'),js.indexOf('  let wasActive'));
- assert.match(render,/row\.append\(time,title,actions\)/);
- assert.match(render,/actions\.append\(sourceIcon\(task,type\)\)/);
+ assert.match(render,/row\.append\(time,card\)/);
+ assert.match(render,/body\.append\(title,meta\)/);
+ assert.match(render,/card\.append\(body,actions\)/);
  assert.match(render,/actions\.append\(menu\)/);
- assert.doesNotMatch(render,/calendarAgendaSwipeContent|lnGC4Account|make\('div',item\.account/);
- assert.match(css,/#calendarDayItems > \.calendarAgendaItem\.lnGC5Row,/);
- assert.match(css,/#dayDetailItems > \.calendarAgendaItem\.lnGC5Row/);
- assert.match(css,/grid-template-columns:var\(--ln-gc6-time\) minmax\(0,1fr\) var\(--ln-gc6-action\)!important/);
+ assert.match(render,/tr\('do ','until '\)\+item\.endTime/);
+ assert.match(render,/if\(item\.endTime&&item\.timeKind!=='allDay'\)/);
+ assert.doesNotMatch(render,/calendarAgendaSwipeContent|lnGC4Account|time\.append\([^;]*item\.endTime/);
+ assert.match(css,/#calendarDayItems > \.calendarAgendaItem\.lnGC8Row,/);
+ assert.match(css,/#dayDetailItems > \.calendarAgendaItem\.lnGC8Row/);
+ assert.match(css,/grid-template-columns:var\(--ln-gc8-time\) minmax\(0,1fr\)!important/);
  assert.match(css,/#dayDetailItems > \.calendarAgendaItem > \.calendarAgendaSwipeContent/);
+ assert.match(css,/grid-template-columns:var\(--ln-gc8-time\) minmax\(0,1fr\) var\(--ln-gc8-action\)!important/);
+ assert.match(css,/\.lnGC8Card\.lnGC8Task/);
 });
 
 test('GC6 detail arrows keep detail open, advance month/year and update selected date',()=>{
