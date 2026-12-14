@@ -196,10 +196,47 @@ public final class LubaNoteNotificationQueue699DCW {
       t=LubaNoteRemoteAlarm692O.deliveredTitle699DCW(c,row.optString("noteId"));
     return t==null || t.isEmpty()?"LubaNote – připomínka":t;
   }
-  // Explicit Android group: keep original first-delivery payload and intents.
-  private static Notification grouped(Context c,Notification original,boolean fresh) {
+  // CW7: presentation only. The occurrence timestamp in the ledger is the
+  // scheduled time for native remote alarms, and the original notification
+  // timestamp for local notifications. Never derive it from a restore time.
+  private static final String DATE_LABEL="lubanoteReminderDate699DCW7";
+  private static String dateLabel(JSONObject row) {
+    long at=row.optLong("at",0L);
+    if(at<=0L) return "Datum a čas nezjištěny";
+    return new java.text.SimpleDateFormat("d. M. yyyy · HH:mm",new java.util.Locale("cs","CZ"))
+      .format(new java.util.Date(at));
+  }
+  private static String datedText(String date,CharSequence original,String previousDate) {
+    String preview=original==null?"":original.toString().trim();
+    // Strip our own old prefix so a refresh (including a timezone change)
+    // cannot repeatedly prepend dates or discard a real note preview.
+    if(!previousDate.isEmpty()) {
+      if(preview.equals(previousDate)) preview="";
+      else if(preview.startsWith(previousDate+" — "))
+        preview=preview.substring(previousDate.length()+3);
+    }
+    if(preview.equals("Máš naplánovanou připomínku.") ||
+        preview.equals("Nevyřízená připomínka – klepnutím ji otevřeš."))
+      preview="";
+    return preview.isEmpty()?date:date+" — "+preview;
+  }
+  private static android.os.Bundle dateMetadata(String date) {
+    android.os.Bundle b=new android.os.Bundle();
+    b.putString(DATE_LABEL,date);
+    return b;
+  }
+  // Keep the original notification's routing, channel, actions and timing.
+  private static Notification grouped(Context c,Notification original,boolean fresh,JSONObject row) {
+    String date=dateLabel(row);
+    android.os.Bundle extras=original.extras;
+    String previousDate=extras==null?"":extras.getString(DATE_LABEL,"");
     Notification.Builder builder=Notification.Builder.recoverBuilder(c,original)
-      .setGroup(GROUP).setGroupSummary(false);
+      .setGroup(GROUP).setGroupSummary(false)
+      .setContentText(datedText(date,extras==null?null:extras.getCharSequence(Notification.EXTRA_TEXT),previousDate))
+      .addExtras(dateMetadata(date));
+    if(extras!=null && extras.getCharSequence(Notification.EXTRA_BIG_TEXT)!=null)
+      builder.setStyle(new Notification.BigTextStyle().bigText(
+        datedText(date,extras.getCharSequence(Notification.EXTRA_BIG_TEXT),previousDate)));
     if(fresh) builder.setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN);
     else builder.setOnlyAlertOnce(true).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY);
     return builder.build();
@@ -210,7 +247,7 @@ public final class LubaNoteNotificationQueue699DCW {
       PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
     return new NotificationCompat.Builder(c,"reminders")
       .setSmallIcon(R.drawable.ic_stat_lubanote).setContentTitle(title(c,row))
-      .setContentText("Nevyřízená připomínka – klepnutím ji otevřeš.")
+      .setContentText(dateLabel(row)).addExtras(dateMetadata(dateLabel(row)))
       .setWhen(row.optLong("at",System.currentTimeMillis())).setShowWhen(true)
       .setContentIntent(tap).setDeleteIntent(dismiss(c,id)).setAutoCancel(false)
       .addAction(R.drawable.ic_stat_lubanote,"Správa připomínek",managementIntent(c))
@@ -287,9 +324,11 @@ public final class LubaNoteNotificationQueue699DCW {
     for(int id:wanted) {
       if(id==posted) continue;
       Notification previous=existing.get(id);
-      if(previous!=null && id!=force && GROUP.equals(previous.getGroup())) continue;
+      JSONObject row=rows.get(id);
+      if(previous!=null && id!=force && GROUP.equals(previous.getGroup()) &&
+          previous.extras!=null && dateLabel(row).equals(previous.extras.getString(DATE_LABEL))) continue;
       try {
-        nm.notify(id,previous!=null?grouped(c,previous,false):restored(c,rows.get(id)));
+        nm.notify(id,previous!=null?grouped(c,previous,false,row):restored(c,row));
         regrouped=true;
       } catch(Exception ignored) {}
     }
@@ -331,7 +370,7 @@ public final class LubaNoteNotificationQueue699DCW {
         actions[count]=new Notification.Action.Builder(R.drawable.ic_stat_lubanote,
           "Správa připomínek",managementIntent(c)).build();
         n.actions=actions;
-        n=grouped(c,n,true);
+        n=grouped(c,n,true,row);
       } catch(Exception e) {return false;}
       // Preserve the exact first-delivery notification: channel, sound, tap, wearable flags.
       // Do not catch a platform notify failure and mark it as successfully posted.
@@ -449,7 +488,7 @@ public final class LubaNoteNotificationQueue699DCW {
   // Read-only: never migrate, restore or post notifications from diagnostics.
   static String diagnosticReport(Context c) {
     synchronized(LubaNoteRemoteAlarm692O.class) {
-      StringBuilder out=new StringBuilder("DELIVERED QUEUE / 699D-CW6\n");
+      StringBuilder out=new StringBuilder("DELIVERED QUEUE / 699D-CW7\n");
       try {
         NotificationManager nm=manager(c);
         if(nm==null || Build.VERSION.SDK_INT<26) return out.append("queueUnavailable\n").toString();
