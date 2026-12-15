@@ -34,6 +34,9 @@ jobs:
       - name: Isolated AutoTester regressions (no live backend)
         run: node tests/autotester-ci.cjs
 
+      - name: Google Calendar projection and alarm regressions (no live backend)
+        run: node --test tests/google-plan-gc4.cjs tests/google-alarm-gc10b.cjs
+
       - name: Generate build version
         run: |
           echo "window.LUBANOTE_VERSION = '0.9.${GITHUB_RUN_NUMBER}';" > build-version.js

@@ -74,8 +74,8 @@ export function splitSnapshot(rows){
 }
 const userFilter=(table,uid)=>table+'?user_id=eq.'+eq(uid);
 const assertLimit=(rows,limit)=>{if(!Array.isArray(rows)||rows.length>limit)throw Error('PROJECTION_LIMIT');return rows;};
-const iso=()=>new Date().toISOString();
 export function createWorker({db,google,accessFor,digest,oauthToken,send,clock=Date.now}){
+  const iso=()=>new Date(clock()).toISOString();
   async function register(uid,body){
     const {deviceId,token}=body;
     if(typeof deviceId!=='string'||! /^[\w:-]{8,128}$/.test(deviceId)||
