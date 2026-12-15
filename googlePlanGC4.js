@@ -33,7 +33,7 @@
       if(r.kind==='event'){
         if(e.status==='cancelled'||e.eventType==='workingLocation')continue;
         const timing=eventForDay(e,key);if(!timing)continue;
-        result.push({...timing,id:r.id,text:e.title||'',sourceType:'google-event',account:r.account,accountId:r.accountId,eventId:e.id,source:r.source,completed:false});
+        result.push({...timing,id:r.id,text:e.title||'',sourceType:'google-event',account:r.account,accountId:r.accountId,eventId:e.id,source:r.source,editable:e.editable===true,completed:false});
       }else if(r.kind==='task'&&e.dueDate===key&&e.status!=='completed'){
         result.push({plannedAt:key+'T00:00',timeKind:'dateOnly',id:r.id,text:e.title||'',sourceType:'google-task',account:r.account,source:r.source,completed:false});
       }
@@ -310,7 +310,7 @@
     menu.addEventListener('click',()=>{
       if(menu.disabled||!itemsForDay(dayKey(calendarSelectedDay)).some(x=>x.id===item.id))return;
       const account=writeAccounts.find(a=>a.google_sub===item.accountId);
-      if(task||!writeAvailable||account?.calendar_write_granted!==true||!window.LubaNoteGoogleEventEditorGC11){void reminder();return;}
+      if(task||item.editable!==true||!writeAvailable||account?.calendar_write_granted!==true||!window.LubaNoteGoogleEventEditorGC11){void reminder();return;}
       const ctx=editorContext(),ids={accountId:item.accountId,calendarId:item.source,eventId:item.eventId};
       const choices=[{hodnota:'edit',popisek:tr('Upravit událost','Edit event')}];
       if(item.timeKind==='timed')choices.push({hodnota:'reminder',popisek:tr('Upozornění','Reminder')});

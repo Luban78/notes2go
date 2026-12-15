@@ -91,9 +91,9 @@
     // Keep the same ID and target for a retry of an uncertain insert, never
     // silently create another event with a fresh ID from this editor.
     const eventId=isNew?'ln'+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''):existing.ids.eventId;
-    let busy=false,attempted=false;
+    let busy=false,attempted=false,blocked=false;
     const save=btn(deleting?tr('Smazat z Googlu','Delete from Google'):tr('Uložit do Googlu','Save to Google'),async()=>{
-      if(busy||!isOpen(root,ctx))return;
+      if(busy||blocked||!isOpen(root,ctx))return;
       const t=targets[Number(target.value)];if(!t)return;
       let payload;
       try{payload=deleting?{}:draftPayload(title.value,description.value,allDay.checked,allDay.checked?startDay.value:start.value,allDay.checked?endDay.value:end.value,event);}
@@ -107,8 +107,8 @@
         if(root===current&&root.isConnected)close();
         ctx.refresh();
       }catch(e){
-        if(root.isConnected){error.textContent=message(e);if(['EVENT_CONFLICT','EVENT_MISSING','EVENT_READ_ONLY'].includes(e?.message)){save.disabled=true;return;}}
-      }finally{busy=false;if(save.isConnected&&!/already exists|již existuje|už v Googlu|no longer available|nelze upravit|not editable/.test(error.textContent))save.disabled=false;if(attempted)target.disabled=true;}
+        if(root.isConnected){error.textContent=message(e);blocked=['EVENT_CONFLICT','EVENT_MISSING','EVENT_READ_ONLY'].includes(e?.message);}
+      }finally{busy=false;if(save.isConnected)save.disabled=blocked;if(attempted)target.disabled=true;}
     },'choiceDialogSave');
     root.append(save,btn(tr('Zrušit','Cancel'),()=>{if(!busy)close();}));
   }

@@ -129,6 +129,7 @@ async function readEvents(uid:string,sub:string,body:any){
   const items=(d.items||[]).filter((e:any)=>typeof e.id==='string'&&e.status!=='cancelled'&&e.eventType!=='workingLocation'&&e.start&&e.end).map((e:any)=>({
     id:e.id,title:String(e.summary||''),start:e.start,end:e.end,updated:e.updated||null,status:e.status||null,eventType:e.eventType||'default',
     recurringEventId:e.recurringEventId||null,originalStartTime:e.originalStartTime||null,
+    editable:writableRole(d.accessRole)&&editable(e),
     reminders:e.reminders?.useDefault===true?{useDefault:true,overrides:d.defaultReminders||[]}:{useDefault:false,overrides:e.reminders?.overrides||[]}
   }));
   return {items,nextPageToken:d.nextPageToken||null,timeZone:d.timeZone||null};

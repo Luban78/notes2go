@@ -38,3 +38,16 @@ test('existing add buttons not replaced; Google mutations use independent editor
   const editor=fs.readFileSync(path.resolve(__dirname,'../googleEventEditorGC11.js'),'utf8');
   assert.match(editor,/const action=isNew\?'createCalendarEvent'/);
 });
+
+test('projection does not expose edit/delete for non-editable event',()=>{
+  const {project}=require('../googlePlanGC4.js');
+  const data={id:'a',start:{date:'2026-12-16'},end:{date:'2026-12-17'}};
+  const item=editable=>project([{kind:'event',id:'a',data:{...data,editable}}],'2026-12-16')[0];
+  assert.equal(item(true).editable,true);assert.equal(item(false).editable,false);
+  const s=fs.readFileSync(path.resolve(__dirname,'../googlePlanGC4.js'),'utf8');
+  assert.match(s,/item\.editable!==true/);
+});
+test('unchanged local date/time preserves original seconds',()=>{
+  const original='2026-12-16T08:11:35.000Z';
+  assert.equal(ui.toInstant(ui.localValue(new Date(original)),original),original);
+});

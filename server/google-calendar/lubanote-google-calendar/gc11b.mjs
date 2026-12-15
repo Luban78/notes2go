@@ -7,7 +7,7 @@ export function editable(e){
     !e.conferenceData && !e.hangoutLink && !e.attachments?.length &&
     typeof e.etag==='string' && e.etag.length>0;
 }
-export function validId(id){return typeof id==='string'&&id.length>0&&id.length<=1024&&!/[\u0000-\u001f]/.test(id);}
+export function validId(id){return typeof id==='string'&&id.length>0&&id.length<=1024&&id!=='.'&&id!=='..'&&!/[\u0000-\u001f]/.test(id);}
 export function createId(id){return typeof id==='string'&&/^ln[0-9a-f]{32}$/.test(id);}
 function day(s){
   if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s)||s<'1900-01-01'||s>'2200-12-31')return false;
