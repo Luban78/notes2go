@@ -237,9 +237,14 @@
         googleTapBusyGC10B=true;
         try{
         const session=await currentSession();
-        if(!session?.user?.id||!await ensureGoogleOwnerGC10B(session)||!Number.isFinite(Number(tap.googleStartAt))||Number(tap.googleStartAt)<=0)return;
+        if(!session?.user?.id||!await ensureGoogleOwnerGC10B(session))return;
+        const liveTap=await plugin.getPendingRemoteOpen();
+        if(liveTap?.token!==token||liveTap?.noteId!==tap.noteId)return;
+        if(!Number.isFinite(Number(liveTap.googleStartAt))||Number(liveTap.googleStartAt)<=0){
+          await plugin.ackRemoteOpen({token});return;
+        }
         // Never open a Google identifier as a LubaNote note or edit it.
-        const date=new Date(Number(tap.googleStartAt));
+        const date=new Date(Number(liveTap.googleStartAt));
         if(!document.getElementById('plannerModuleButton'))return;
         document.getElementById('plannerModuleButton').click();
         calendarSelectedDay=new Date(date.getFullYear(),date.getMonth(),date.getDate());

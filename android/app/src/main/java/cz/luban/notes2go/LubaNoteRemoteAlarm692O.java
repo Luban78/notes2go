@@ -282,7 +282,7 @@ final class LubaNoteRemoteAlarm692O {
   // 699W: all callers see an ordinary failure, NEVER a process-killing
   // IllegalStateException from AlarmManager's per-UID 500-alarm limit.
   private static boolean schedule(Context ctx, String id, long at) {
-    if (at <= System.currentTimeMillis() + 500L || at > System.currentTimeMillis() + MAX_FUTURE) {
+    if (at <= System.currentTimeMillis() + (googleIdGC10B(id)?0L:500L) || at > System.currentTimeMillis() + MAX_FUTURE) {
       diag692X(ctx,"REMOTE_ARM_SKIPPED",id,at,"outside_future_window");
       return false;
     }
@@ -910,8 +910,18 @@ final class LubaNoteRemoteAlarm692O {
       String oldOwner=pref.getString(OWNER,"");
       JSONObject records=load(ctx);
       if (!oldOwner.isEmpty() && !oldOwner.equals(owner)) {
-        clearRecords(ctx,records);
-        records=new JSONObject();
+        // An ordinary note owner's first FCM update after login must not erase
+        // a Google snapshot that was already bound to this same new owner.
+        JSONObject keepGoogle=new JSONObject(),discard=new JSONObject();
+        JSONArray keys=records.names();
+        if(keys!=null)for(int j=0;j<keys.length();j++){
+          String key=keys.optString(j,"");JSONObject value=records.optJSONObject(key);
+          if(value==null)continue;
+          if(googleIdGC10B(key)&&googleOwnedGC10B(ctx,value)&&owner.equals(value.optString(GOOGLE_OWNER,"")))keepGoogle.put(key,value);
+          else discard.put(key,value);
+        }
+        clearRecords(ctx,discard);
+        records=keepGoogle;
       }
       JSONObject existing=records.optJSONObject(id);
       if (oldOwner.equals(owner) && existing!=null && existing.optLong("revision",0)>=revision) return;
