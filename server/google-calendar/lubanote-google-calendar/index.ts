@@ -1,4 +1,5 @@
-// GC2: read-only Calendar + Tasks. No note or alarm writes.
+// GC10B: Calendar/Tasks remain read-only in Google. Pilot alarm projection is service-only.
+import {createWorker} from './gc10b.mjs';
 const env=(key:string)=>Deno.env.get(key)||'';
 const base=env('SUPABASE_URL').replace(/\/$/,'');
 const anon=env('SUPABASE_ANON_KEY'), service=env('SUPABASE_SERVICE_ROLE_KEY');
@@ -171,8 +172,56 @@ async function readEventReminderPreference(uid:string,sub:string,body:any,save=f
   }
   const rows=await db(filter+'&select=mode,minutes_before&limit=1');
   const row=rows?.[0];
-  return {preferences:await reminderPreferences(uid),override:{mode:row?.mode||'default',minutes:row?.mode==='custom'?row.minutes_before:null},startAt:e.startAt,deliveryActive:false};
+  return {preferences:await reminderPreferences(uid),override:{mode:row?.mode||'default',minutes:row?.mode==='custom'?row.minutes_before:null},startAt:e.startAt,...await alarmHealth(uid)};
 }
+function b64url(bytes: Uint8Array): string {
+  let binary = ''; for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function str64(value: object) {return b64url(new TextEncoder().encode(JSON.stringify(value)));}
+let cachedOAuth: {accessToken: string, until: number} | null = null;
+async function oauthToken(): Promise<{token: string, projectId: string}> {
+  const raw = Deno.env.get('FCM_SERVICE_ACCOUNT_JSON') || (() => {
+    const b64 = Deno.env.get('FCM_SERVICE_ACCOUNT_BASE64');
+    return b64 ? atob(b64) : '';
+  })();
+  if (!raw) throw new Error('FCM_NOT_CONFIGURED');
+  const sa = JSON.parse(raw);
+  if (typeof sa.client_email !== 'string' || typeof sa.private_key !== 'string' || typeof sa.project_id !== 'string') throw new Error('FCM_BAD_SERVICE_ACCOUNT');
+  if (cachedOAuth && Date.now() < cachedOAuth.until) return {token:cachedOAuth.accessToken, projectId:sa.project_id};
+  const parts = sa.private_key.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, '');
+  const der = Uint8Array.from(atob(parts), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', der, {name:'RSASSA-PKCS1-v1_5', hash:'SHA-256'}, false, ['sign']);
+  const now = Math.floor(Date.now()/1000);
+  const unsigned = `${str64({alg:'RS256',typ:'JWT'})}.${str64({iss:sa.client_email,scope:'https://www.googleapis.com/auth/firebase.messaging',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+3500})}`;
+  const signed = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(unsigned)));
+  const jwt = `${unsigned}.${b64url(signed)}`;
+  const resp = await fetch('https://oauth2.googleapis.com/token', {method:'POST', headers:{'content-type':'application/x-www-form-urlencoded'}, body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion:jwt}), signal:AbortSignal.timeout(10000)});
+  if (!resp.ok) throw new Error(`FCM_OAUTH_${resp.status}`);
+  const data = await resp.json();
+  if (typeof data.access_token !== 'string') throw new Error('FCM_BAD_OAUTH_RESPONSE');
+  cachedOAuth = {accessToken:data.access_token, until:Date.now() + Math.max(60,Number(data.expires_in||3600)-180)*1000};
+  return {token:cachedOAuth.accessToken, projectId:sa.project_id};
+}
+async function ownerHash(userId: string): Promise<string> {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(userId)));
+  return Array.from(bytes.slice(0,8), x=>x.toString(16).padStart(2,'0')).join('');
+}
+async function send(token: string, auth: {token: string, projectId: string}, payload: Record<string,string>, ttl: string) {
+  const response = await fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(auth.projectId)}/messages:send`, {
+    method:'POST', headers:{authorization:`Bearer ${auth.token}`,'content-type':'application/json'},
+    body:JSON.stringify({message:{token,data:payload,android:{priority:'HIGH',ttl}}}),
+    signal:AbortSignal.timeout(10000)
+  });
+  if (response.ok) return {ok:true, invalid:false};
+  const detail = await response.json().catch(() => ({}));
+  const codes = (detail?.error?.details || []).map((x: any) => x?.errorCode).filter(Boolean);
+  return {ok:false, invalid:codes.includes('UNREGISTERED') || codes.includes('INVALID_ARGUMENT') && response.status === 404};
+}
+
+const alarmWorker=createWorker({db,google,accessFor,digest:stateHash,oauthToken,send});
+const alarmPilotEnabled=()=>env('GOOGLE_REMINDER_GC10B_ENABLED')==='true';
+const alarmHealth=(uid:string)=>alarmWorker.health(uid,alarmPilotEnabled());
 async function callback(req:Request){
   const p=new URL(req.url).searchParams, state=p.get('state')||'';
   if(!/^[A-Za-z0-9_-]{43}$/.test(state))return page(false);
@@ -200,9 +249,16 @@ Deno.serve(async(req:Request)=>{
   if(req.method!=='POST')return json(req,405,{ok:false,error:'METHOD_NOT_ALLOWED'});
   if(!configured)return json(req,503,{ok:false,error:'NOT_CONFIGURED'});
   try{
-    const uid=await owner(req);if(!uid)return json(req,401,{ok:false,error:'AUTH_REQUIRED'});
     const raw=await req.text();if(raw.length>64000)return json(req,413,{ok:false,error:'PAYLOAD_TOO_LARGE'});
     let body;try{body=JSON.parse(raw);}catch{return json(req,400,{ok:false,error:'BAD_REQUEST'});}
+    // Worker cannot be invoked using a normal user's JWT or anon key.
+    if(body?.action==='gc10bTick'){
+      if(!service||req.headers.get('authorization')!=='Bearer '+service)return json(req,403,{ok:false,error:'FORBIDDEN'});
+      if(!alarmPilotEnabled())return json(req,409,{ok:false,error:'PILOT_DISABLED'});
+      const result=await alarmWorker.tick(random());
+      return json(req,result.ok?200:503,result);
+    }
+    const uid=await owner(req);if(!uid)return json(req,401,{ok:false,error:'AUTH_REQUIRED'});
     if(body?.action==='start'){
       await tokenKey();const state=random(),verifier=random();
       await db(stateTable+'?on_conflict=user_id','POST',{user_id:uid,state_hash:await stateHash(state),verifier,expires_at:new Date(Date.now()+10*60000).toISOString()},'resolution=merge-duplicates,return=minimal');
@@ -213,8 +269,9 @@ Deno.serve(async(req:Request)=>{
       const accounts=await db(accountTable+'?user_id=eq.'+eq(uid)+'&select=google_sub,email,selected_calendars,selected_tasklists,updated_at&order=email.asc');
       return json(req,200,{ok:true,accounts});
     }
-    if(body?.action==='reminderPreferences')return json(req,200,{ok:true,preferences:await reminderPreferences(uid),deliveryActive:false});
-    if(body?.action==='saveReminderPreferences')return json(req,200,{ok:true,preferences:await saveReminderPreferences(uid,body),deliveryActive:false});
+    if(body?.action==='registerGoogleAlarmDevice')return json(req,200,{ok:true,...await alarmWorker.register(uid,body)});
+    if(body?.action==='reminderPreferences')return json(req,200,{ok:true,preferences:await reminderPreferences(uid),...await alarmHealth(uid)});
+    if(body?.action==='saveReminderPreferences')return json(req,200,{ok:true,preferences:await saveReminderPreferences(uid,body),...await alarmHealth(uid)});
     const sub=body?.accountId;
     if(typeof sub!=='string'||!sub||sub.length>255)return json(req,400,{ok:false,error:'BAD_ACCOUNT'});
     if(body.action==='eventReminderPreference')return json(req,200,{ok:true,...await readEventReminderPreference(uid,sub,body)});
@@ -245,7 +302,7 @@ Deno.serve(async(req:Request)=>{
     return json(req,400,{ok:false,error:'UNKNOWN_ACTION'});
   }catch(e){
     const code=e instanceof Error?e.message:'FAILED';
-    const safe=['NOT_CONFIGURED','ACCOUNT_NOT_FOUND','RECONNECT_REQUIRED','GOOGLE_API_FAILED','GOOGLE_TOKEN_FAILED','CALENDAR_LIST_TOO_LARGE','TASKLIST_TOO_LARGE','SOURCE_NOT_SELECTED','BAD_REQUEST','DB_FAILED','TOKEN_INVALID','EVENT_NOT_ELIGIBLE'];
+    const safe=['NOT_CONFIGURED','ACCOUNT_NOT_FOUND','RECONNECT_REQUIRED','GOOGLE_API_FAILED','GOOGLE_TOKEN_FAILED','CALENDAR_LIST_TOO_LARGE','TASKLIST_TOO_LARGE','SOURCE_NOT_SELECTED','BAD_REQUEST','DB_FAILED','TOKEN_INVALID','EVENT_NOT_ELIGIBLE','DEVICE_NOT_REGISTERED'];
     return json(req,code==='ACCOUNT_NOT_FOUND'?404:code==='SOURCE_NOT_SELECTED'?403:code==='BAD_REQUEST'||code==='EVENT_NOT_ELIGIBLE'?400:503,{ok:false,error:safe.includes(code)?code:'CALENDAR_SERVICE_FAILED'});
   }
 });
