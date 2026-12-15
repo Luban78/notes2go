@@ -185,3 +185,14 @@
 .lnGC11Actions{margin-top:3px;gap:8px;flex-wrap:wrap}
 .lnGC11Actions .choiceDialogSecondary,.lnGC11Actions .choiceDialogSave{flex:1 1 120px;min-width:0;min-height:44px;padding:8px;white-space:normal}
 .lnGC11Editor .choiceDialogSave:disabled{opacity:.6}
+
+/* GC11B: shared pickers above this choice dialog only, never globally. */
+body:has(.choiceModal:not([hidden]) .lnGC11Editor) #datePickerModal,
+body:has(.choiceModal:not([hidden]) .lnGC11Editor) #timePickerModal{z-index:10001!important}
+.lnGC11DateTime{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;min-width:0}
+.lnGC11DateTime .lnGC11Target{justify-content:center;min-height:42px}
+.lnGC11DateTime .lnGC11TimeButton{min-width:5.2em;font-variant-numeric:tabular-nums}
+.lnGC11DateTime .lnGC11DateButton{grid-column:1;font-variant-numeric:tabular-nums}
+.lnGC11DateTime .lnGC11DateButton:only-child{grid-column:1/-1}
+body.ln-luba-klavesnice-open .choiceModal:has(.lnGC11Editor){bottom:var(--ln-lk-height,260px)}
+body.ln-luba-klavesnice-open .choiceDialog:has(.lnGC11Editor){max-height:100%;min-height:0}

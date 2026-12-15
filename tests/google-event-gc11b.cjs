@@ -58,3 +58,14 @@ test('calendar label does not duplicate primary account email',()=>{
   assert.equal(ui.calendarLabel('Práce','test@example.com'),'Práce · test@example.com');
   assert.equal(ui.calendarLabel('','test@example.com'),'test@example.com');
 });
+
+test('Google editor uses shared LubaNote pickers and keyboard fields',()=>{
+  const s=fs.readFileSync(path.resolve(__dirname,'../googleEventEditorGC11.js'),'utf8');
+  assert.match(s,/window\.otevriVlastniVyberData/);
+  assert.match(s,/window\.otevriVlastniVyberCasu/);
+  assert.match(s,/povolOpakovani:false/);
+  assert.doesNotMatch(s,/input\('(datetime-local|date|time)'/);
+  assert.match(s,/data-luba-keyboard-field/);
+  assert.match(s,/google-event-title/);
+  assert.match(s,/google-event-description/);
+});

@@ -61,6 +61,56 @@
   }
   function input(type,value=''){const n=make('input');n.type=type;n.value=value;return n;}
   function btn(text,fn,cls='choiceDialogOption'){const b=make('button',text,cls);b.type='button';b.addEventListener('click',fn);return b;}
+  // Shared LubaNote date/calendar and clock, using the same value contract
+  // as the Planner. Hidden values are never exposed to native Android pickers.
+  function dateTimeControl(root,label,node,withTime,editor,ctx){
+    const field=make('div','','lnGC11Field');
+    field.append(make('span',label),node);
+    const row=make('div','','lnGC11DateTime');
+    const dateButton=btn('',()=>open(false),'lnGC11Target lnGC11DateButton');
+    const timeButton=withTime?btn('',()=>open(true),'lnGC11Target lnGC11TimeButton'):null;
+    function render(){
+      const [date,time]=node.value.split('T');
+      const [y,m,d]=date.split('-');
+      dateButton.textContent=d+'.'+m+'.'+y;
+      dateButton.setAttribute('aria-label',label+' – '+tr('Datum','Date')+': '+dateButton.textContent);
+      if(timeButton){
+        timeButton.textContent=time||'09:00';
+        timeButton.setAttribute('aria-label',label+' – '+tr('Čas','Time')+': '+timeButton.textContent);
+      }
+    }
+    function open(time){
+      if(!isOpen(editor,ctx)||editor.closest('[hidden]'))return;
+      const picker=time?window.otevriVlastniVyberCasu:window.otevriVlastniVyberData;
+      if(typeof picker!=='function')return;
+      const [date,clock]=node.value.split('T');
+      const value={value:time?(clock||'09:00'):date};
+      picker({input:value,povolOpakovani:false,poVyberu:selected=>{
+        if(!isOpen(editor,ctx)||editor.closest('[hidden]'))return;
+        const [currentDate,currentTime]=node.value.split('T');
+        node.value=withTime?(time?currentDate+'T'+selected:selected+'T'+currentTime):selected;
+        node.dispatchEvent(new Event('change'));
+      }});
+    }
+    node.addEventListener('change',render);
+    row.append(dateButton);if(timeButton)row.append(timeButton);
+    field.append(row);root.append(field);render();
+  }
+  function keyboardField(node,name){
+    node.setAttribute('data-luba-keyboard-field',name);
+    node.addEventListener('focus',()=>{
+      // LubaKeyboard sets its own measured height on the next layout.
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        if(document.activeElement!==node||!node.isConnected)return;
+        const options=node.closest('.choiceDialogOptions');
+        if(!options)return;
+        const field=node.getBoundingClientRect(),area=options.getBoundingClientRect();
+        if(field.bottom>area.bottom-8)options.scrollTop+=field.bottom-area.bottom+8;
+        else if(field.top<area.top+8)options.scrollTop-=area.top-field.top+8;
+      }));
+    });
+    return node;
+  }
   // Inline themed disclosure: no Android native select popup, and one target
   // is shown as a read-only value. The button value is the stable target index.
   function calendarControl(root,targets,isNew){
@@ -97,25 +147,27 @@
     const isNew=!existing;
     const {target,lock:lockTarget}=calendarControl(root,targets,isNew);
     const event=existing?.event;
-    const title=input('text',event?.title||'');title.maxLength=500;
-    const description=make('textarea');description.value=event?.description||'';description.maxLength=10000;description.rows=3;
+    const title=keyboardField(input('text',event?.title||''),'google-event-title');title.maxLength=500;
+    const description=keyboardField(make('textarea'),'google-event-description');description.value=event?.description||'';description.maxLength=10000;description.rows=3;
     const allDay=input('checkbox');allDay.checked=!!event?.start?.date;allDay.disabled=!isNew;
-    const start=input('datetime-local',event?.start?.dateTime?localValue(new Date(event.start.dateTime)):selectedDay+'T09:00');
-    const end=input('datetime-local',event?.end?.dateTime?localValue(new Date(event.end.dateTime)):selectedDay+'T10:00');
-    const startDay=input('date',event?.start?.date||selectedDay);
-    const endDay=input('date',event?.end?.date?shiftDay(event.end.date,-1):selectedDay);
+    const start=input('hidden',event?.start?.dateTime?localValue(new Date(event.start.dateTime)):selectedDay+'T09:00');
+    const end=input('hidden',event?.end?.dateTime?localValue(new Date(event.end.dateTime)):selectedDay+'T10:00');
+    const startDay=input('hidden',event?.start?.date||selectedDay);
+    const endDay=input('hidden',event?.end?.date?shiftDay(event.end.date,-1):selectedDay);
     if(!deleting){
       control(tr('Název','Title'),title,root);
       const allDayRow=make('label','','lnGC11AllDay');
       allDayRow.append(allDay,make('span',tr('Celý den','All day')));root.append(allDayRow);
       const timed=make('div','','lnGC11Times'),days=make('div','','lnGC11Times');
-      control(tr('Začátek','Start'),start,timed);control(tr('Konec','End'),end,timed);
-      control(tr('Od','From'),startDay,days);control(tr('Do včetně','Through'),endDay,days);
+      dateTimeControl(timed,tr('Začátek','Start'),start,true,root,ctx);
+      dateTimeControl(timed,tr('Konec','End'),end,true,root,ctx);
+      dateTimeControl(days,tr('Od','From'),startDay,false,root,ctx);
+      dateTimeControl(days,tr('Do včetně','Through'),endDay,false,root,ctx);
       root.append(timed,days);
       const sync=()=>{timed.hidden=allDay.checked;days.hidden=!allDay.checked;};
       allDay.addEventListener('change',sync);sync();
-      start.addEventListener('change',()=>{if(end.value<=start.value){const d=new Date(start.value);if(Number.isFinite(+d))end.value=localValue(new Date(+d+3600000));}});
-      startDay.addEventListener('change',()=>{if(endDay.value<startDay.value)endDay.value=startDay.value;});
+      start.addEventListener('change',()=>{if(end.value<=start.value){const d=new Date(start.value);if(Number.isFinite(+d)){end.value=localValue(new Date(+d+3600000));end.dispatchEvent(new Event('change'));}}});
+      startDay.addEventListener('change',()=>{if(endDay.value<startDay.value){endDay.value=startDay.value;endDay.dispatchEvent(new Event('change'));}});
       control(tr('Popis','Description'),description,root);
       root.append(make('p',tr('Časy podle časového pásma zařízení. Upozornění nastavíš po uložení přes tři tečky.','Times use device time zone. Set reminders via the event menu after saving.'),'lnGC11Message'));
     }else{
