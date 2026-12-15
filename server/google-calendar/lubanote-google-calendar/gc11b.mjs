@@ -28,4 +28,18 @@ export function eventBody(body){
   if(!instant(body.start)||!instant(body.end)||Date.parse(body.end)<=Date.parse(body.start))throw Error('BAD_REQUEST');
   return {...payload,start:{dateTime:body.start},end:{dateTime:body.end}};
 }
+// PATCH merges nested objects. Explicitly clear the opposite representation
+// on conversion; other event fields are still not part of the write allowlist.
+export function eventPatch(body,old){
+  const payload=eventBody(body);
+  if((typeof old.start?.date==='string')===body.allDay)return payload;
+  if(body.allDay){
+    payload.start={...payload.start,dateTime:null,timeZone:null};
+    payload.end={...payload.end,dateTime:null,timeZone:null};
+  }else{
+    payload.start={...payload.start,date:null,timeZone:null};
+    payload.end={...payload.end,date:null,timeZone:null};
+  }
+  return payload;
+}
 export function publicEvent(e){return {id:e.id,title:String(e.summary||''),description:String(e.description||''),start:e.start,end:e.end,etag:e.etag,editable:editable(e)};}

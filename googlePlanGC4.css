@@ -196,3 +196,6 @@ body:has(.choiceModal:not([hidden]) .lnGC11Editor) #timePickerModal{z-index:1000
 .lnGC11DateTime .lnGC11DateButton:only-child{grid-column:1/-1}
 body.ln-luba-klavesnice-open .choiceModal:has(.lnGC11Editor){bottom:var(--ln-lk-height,260px)}
 body.ln-luba-klavesnice-open .choiceDialog:has(.lnGC11Editor){max-height:100%;min-height:0}
+
+/* Three-pixel clearance above first planner item on mobile. No change to grid size. */
+@media(max-width:899px){#calendarScreen .calendarAgendaHeader{position:relative;top:-3px}}

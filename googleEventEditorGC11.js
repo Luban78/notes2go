@@ -22,11 +22,21 @@
     if(b<=a)throw Error('BAD_REQUEST');
     return {title,description,allDay,start:a,end:b};
   }
+  // Timed end at midnight is exclusive, just like a Google all-day end.
+  function timedDays(start,end){
+    const first=start.slice(0,10),last=end.slice(11)==='00:00'?shiftDay(end.slice(0,10),-1):end.slice(0,10);
+    return [first,last<first?first:last];
+  }
+  function daysTimed(first,last,previousStart,previousEnd){
+    const previous=timedDays(previousStart,previousEnd);
+    if(previous[0]===first&&previous[1]===last&&previousEnd>previousStart)return [previousStart,previousEnd];
+    return [first+'T09:00',last+'T10:00'];
+  }
   function calendarLabel(name,email){
     const n=String(name||'').trim(),e=String(email||'').trim();
     return !n||n.toLowerCase()===e.toLowerCase()?e:!e?n:n+' · '+e;
   }
-  if(typeof module!=='undefined'&&module.exports){module.exports={dayKey,localValue,shiftDay,toInstant,draftPayload,calendarLabel};return;}
+  if(typeof module!=='undefined'&&module.exports){module.exports={dayKey,localValue,shiftDay,toInstant,draftPayload,calendarLabel,timedDays,daysTimed};return;}
   if(typeof window==='undefined')return;
   const cs=()=>/^(cs|sk)/i.test(window.LubaNoteI18n?.ziskejLocale?.()||document.documentElement.lang||'cs');
   const tr=(c,e)=>cs()?c:e;
@@ -40,6 +50,7 @@
       case 'EVENT_MISSING':return tr('Událost už v Googlu není dostupná.','Event is no longer available.');
       case 'MIGRATION_FROZEN':return tr('Úpravy jsou během migrace pozastavené.','Editing is paused during migration.');
       case 'GOOGLE_WRITE_DENIED':case 'SOURCE_NOT_SELECTED':return tr('Do tohoto kalendáře nemáš právo zapisovat nebo není vybraný.','Calendar is not writable or selected.');
+      case 'EVENT_TYPE_CHANGE':return tr('Server zatím nepodporuje převod celodenní události.','The server does not yet support changing all-day status.');
       case 'BAD_REQUEST':return tr('Vyplň název a platný čas konce po začátku.','Enter a title and valid end after start.');
       case 'OWNER_CHANGED':return tr('Přihlášení nebo připojení se změnilo.','Account or connection changed.');
       case 'RECONNECT_REQUIRED':return tr('Připoj stejný Google účet znovu.','Reconnect the same Google account.');
@@ -149,11 +160,13 @@
     const event=existing?.event;
     const title=keyboardField(input('text',event?.title||''),'google-event-title');title.maxLength=500;
     const description=keyboardField(make('textarea'),'google-event-description');description.value=event?.description||'';description.maxLength=10000;description.rows=3;
-    const allDay=input('checkbox');allDay.checked=!!event?.start?.date;allDay.disabled=!isNew;
+    const allDay=input('checkbox');allDay.checked=!!event?.start?.date;
     const start=input('hidden',event?.start?.dateTime?localValue(new Date(event.start.dateTime)):selectedDay+'T09:00');
     const end=input('hidden',event?.end?.dateTime?localValue(new Date(event.end.dateTime)):selectedDay+'T10:00');
-    const startDay=input('hidden',event?.start?.date||selectedDay);
-    const endDay=input('hidden',event?.end?.date?shiftDay(event.end.date,-1):selectedDay);
+    const initialDays=timedDays(start.value,end.value);
+    const startDay=input('hidden',event?.start?.date||initialDays[0]);
+    const endDay=input('hidden',event?.end?.date?shiftDay(event.end.date,-1):initialDays[1]);
+    if(allDay.checked){start.value=startDay.value+'T09:00';end.value=endDay.value+'T10:00';}
     if(!deleting){
       control(tr('Název','Title'),title,root);
       const allDayRow=make('label','','lnGC11AllDay');
@@ -165,7 +178,16 @@
       dateTimeControl(days,tr('Do včetně','Through'),endDay,false,root,ctx);
       root.append(timed,days);
       const sync=()=>{timed.hidden=allDay.checked;days.hidden=!allDay.checked;};
-      allDay.addEventListener('change',sync);sync();
+      allDay.addEventListener('change',()=>{
+        if(allDay.checked){
+          [startDay.value,endDay.value]=timedDays(start.value,end.value);
+          startDay.dispatchEvent(new Event('change'));endDay.dispatchEvent(new Event('change'));
+        }else{
+          [start.value,end.value]=daysTimed(startDay.value,endDay.value,start.value,end.value);
+          start.dispatchEvent(new Event('change'));end.dispatchEvent(new Event('change'));
+        }
+        sync();
+      });sync();
       start.addEventListener('change',()=>{if(end.value<=start.value){const d=new Date(start.value);if(Number.isFinite(+d)){end.value=localValue(new Date(+d+3600000));end.dispatchEvent(new Event('change'));}}});
       startDay.addEventListener('change',()=>{if(endDay.value<startDay.value){endDay.value=startDay.value;endDay.dispatchEvent(new Event('change'));}});
       control(tr('Popis','Description'),description,root);

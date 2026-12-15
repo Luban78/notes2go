@@ -1,7 +1,7 @@
 // GC11A: optional Calendar event write consent; Google mutation APIs are not enabled yet.
 import {createWorker} from './gc10b.mjs';
 import {requestedScopes,grantedScopes,validGrant,sameUpgradeAccount,EVENTS_WRITE} from './gc11a.mjs';
-import {writableRole,editable,validId,createId,eventBody,publicEvent} from './gc11b.mjs';
+import {writableRole,editable,validId,createId,eventBody,eventPatch,publicEvent} from './gc11b.mjs';
 const env=(key:string)=>Deno.env.get(key)||'';
 const base=env('SUPABASE_URL').replace(/\/$/,'');
 const anon=env('SUPABASE_ANON_KEY'), service=env('SUPABASE_SERVICE_ROLE_KEY');
@@ -192,9 +192,7 @@ async function calendarMutation(uid:string,sub:string,body:any){
     return {deleted:true};
   }
   // Patch only user-editable fields. Preserve all remaining Google metadata.
-  const payload=eventBody(body);
-  const wasAllDay=typeof old.start?.date==='string';
-  if(wasAllDay!==body.allDay)throw Error('EVENT_TYPE_CHANGE');
+  const payload=eventPatch(body,old);
   const e=await googleWrite(eventUrl+'?sendUpdates=none',access,'PATCH',payload,body.etag);
   if(e?.id!==body.eventId)throw Error('GOOGLE_API_FAILED');
   return {event:publicEvent(e)};

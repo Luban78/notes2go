@@ -69,3 +69,19 @@ test('Google editor uses shared LubaNote pickers and keyboard fields',()=>{
   assert.match(s,/google-event-title/);
   assert.match(s,/google-event-description/);
 });
+
+test('all-day conversion keeps inclusive local dates and midnight boundary',()=>{
+  assert.deepEqual(ui.timedDays('2026-12-16T18:00','2026-12-17T00:00'),['2026-12-16','2026-12-16']);
+  assert.deepEqual(ui.timedDays('2026-12-16T18:00','2026-12-17T19:00'),['2026-12-16','2026-12-17']);
+  assert.deepEqual(ui.daysTimed('2026-12-16','2026-12-16','2026-12-16T18:00','2026-12-17T00:00'),['2026-12-16T18:00','2026-12-17T00:00']);
+  assert.deepEqual(ui.daysTimed('2026-12-17','2027-01-05','2026-12-16T09:00','2026-12-16T10:00'),['2026-12-17T09:00','2027-01-05T10:00']);
+});
+test('conversion PATCH clears obsolete date fields only on transition',async()=>{
+  const {eventPatch,eventBody}=await h;
+  const day={title:'Test',description:'',allDay:true,start:'2026-12-16',end:'2026-12-17'};
+  const timed={title:'Test',description:'',allDay:false,start:'2026-12-16T08:00:00.000Z',end:'2026-12-16T09:00:00.000Z'};
+  assert.deepEqual(eventPatch(day,{start:{dateTime:timed.start}}).start,{date:day.start,dateTime:null,timeZone:null});
+  assert.deepEqual(eventPatch(timed,{start:{date:day.start}}).end,{dateTime:timed.end,date:null,timeZone:null});
+  assert.deepEqual(eventPatch(day,{start:{date:day.start}}),eventBody(day));
+  assert.deepEqual(eventPatch(timed,{start:{dateTime:timed.start}}),eventBody(timed));
+});
