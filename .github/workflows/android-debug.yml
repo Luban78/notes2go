@@ -35,7 +35,7 @@ jobs:
         run: node tests/autotester-ci.cjs
 
       - name: Google Calendar projection and alarm regressions (no live backend)
-        run: node --test tests/google-plan-gc4.cjs tests/google-alarm-gc10b.cjs tests/google-write-gc11a.cjs
+        run: node --test tests/google-plan-gc4.cjs tests/google-alarm-gc10b.cjs tests/google-write-gc11a.cjs tests/google-event-gc11b.cjs
 
       - name: Generate build version
         run: |

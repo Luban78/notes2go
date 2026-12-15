@@ -141,3 +141,22 @@
   #dayDetailScreen .dayDetailHeader.lnGC6DayHeader{--ln-gc7-day-button:40px;gap:4px}
   #dayDetailScreen .lnGC6DayHeader #dayDetailTitle{font-size:.92rem}
 }
+
+/* GC11B: only add a separate Google action when the server supports it. */
+.lnGC11GoogleAdd[hidden]{display:none!important}
+.lnGC11GoogleAdd{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:40px;height:40px;min-width:40px;min-height:40px;flex:0 0 40px;border:1px solid var(--color-border);border-radius:11px;background:var(--color-surface);color:#4285f4;font:inherit;font-weight:800;font-size:1.15rem;cursor:pointer;margin:0;padding:0}
+#calendarScreen .calendarAgendaHeader.lnGC11HasGoogle{grid-template-columns:minmax(0,1fr) auto 40px auto;grid-template-areas:"date week google add";gap:6px}
+#calendarScreen .lnGC11HasGoogle .lnGC11GoogleAdd{grid-area:google}
+#calendarScreen .lnGC11HasGoogle .calendarSelectedDateButton{grid-area:date;min-width:0;max-width:100%}
+#calendarScreen .lnGC11HasGoogle .calendarWeekNumber{grid-area:week;transform:none}
+#calendarScreen .lnGC11HasGoogle #plannerAddTaskButton{grid-area:add}
+#dayDetailScreen .dayDetailHeader.lnGC11HasGoogle{grid-template-columns:var(--ln-gc7-day-button) minmax(0,1fr) repeat(3,var(--ln-gc7-day-button))}
+#dayDetailScreen .lnGC11GoogleAdd{width:var(--ln-gc7-day-button);height:var(--ln-gc7-day-button);min-width:var(--ln-gc7-day-button);min-height:var(--ln-gc7-day-button)}
+.lnGC11Editor{display:flex;flex-direction:column;gap:10px;min-width:0}
+.lnGC11Field{display:flex;flex-direction:column;gap:5px;min-width:0;color:var(--color-text-secondary);font-size:.9em}
+.lnGC11Field input:not([type=checkbox]),.lnGC11Field select,.lnGC11Field textarea{box-sizing:border-box;width:100%;min-width:0;padding:10px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-surface);color:var(--color-text);font:inherit;font-size:1rem}
+.lnGC11Field input[type=checkbox]{align-self:flex-start;width:22px;height:22px;accent-color:var(--color-accent)}
+.lnGC11Times{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.lnGC11Times[hidden]{display:none!important}
+.lnGC11Message{color:var(--color-text-secondary);font-size:.88em;line-height:1.4;margin:0;overflow-wrap:anywhere}
+.lnGC11Editor .choiceDialogSave:disabled{opacity:.6}

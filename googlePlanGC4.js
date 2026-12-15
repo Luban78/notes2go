@@ -63,6 +63,18 @@
   const active=()=>!screen.hidden||!detail.hidden;
   let generation=0,controller=null,ownerId='',records=[],loadedKey='',requestKey='',state='idle',sourceCount=0;
   let clientRef=null,subscription=null,lastAttempt=0;
+  let writeAccounts=[],writeAvailable=false,writeEpoch=0;
+  const googleButtons=[];
+  for(const id of ['plannerAddTaskButton','dayDetailAddTaskButton']){
+    const plus=document.getElementById(id);if(!plus)continue;
+    const b=document.createElement('button');b.type='button';b.className='lnGC11GoogleAdd';b.textContent='G';b.hidden=true;
+    b.setAttribute('aria-label',tr('Nová Google událost','New Google event'));b.title=b.getAttribute('aria-label');
+    b.addEventListener('click',()=>void openGoogleCreate());plus.before(b);googleButtons.push(b);
+  }
+  function updateWriteButtons(){
+    const show=writeAvailable&&writeAccounts.length>0&&active()&&confirmed();
+    for(const b of googleButtons){b.hidden=!show;b.parentElement.classList.toggle('lnGC11HasGoogle',show);}
+  }
   const bars=[];
   function make(tag,text,cls){const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;}
   for(const anchor of [document.getElementById('calendarDayItems'),document.getElementById('dayDetailItems')]){
@@ -94,6 +106,8 @@
   function invalidate(){
     generation++;controller?.abort();controller=null;
     records=[];loadedKey='';requestKey='';ownerId='';sourceCount=0;state='idle';
+    writeEpoch++;writeAccounts=[];writeAvailable=false;updateWriteButtons();
+    window.LubaNoteGoogleEventEditorGC11?.close();
     document.querySelectorAll('.lnGC4Row').forEach(n=>n.remove());status();
   }
   function currentRange(){
@@ -154,6 +168,7 @@
       if(!confirmed())throw Error('AUTH');
       const d=await api(g,'accounts');
       if(!Array.isArray(d.accounts))throw Error('INVALID_PAGE');
+      writeAvailable=d.calendarEventWriteAvailable===true;writeAccounts=d.accounts;updateWriteButtons();
       const jobs=[];
       for(const a of d.accounts){
         const accountId=a.google_sub,account=a.email||'Google';
@@ -188,7 +203,7 @@
       records=[...snapshot.values()];loadedKey=range.key;state='ready';redraw();
     }catch(e){
       if(g!==generation)return;
-      controller?.abort();records=[];loadedKey='';
+      controller?.abort();records=[];loadedKey='';writeAccounts=[];writeAvailable=false;updateWriteButtons();
       const code=e?.message;
       state=code==='OFFLINE'?'offline':code==='BACKEND'?'backend':code==='AUTH'||code==='STALE'||code==='AUTH_REQUIRED'?'auth':code==='RECONNECT_REQUIRED'?'reconnect':'error';
       redraw();
@@ -209,6 +224,33 @@
   function itemsForDay(key){
     if(!active()||!confirmed()||!['ready','loading'].includes(state)||loadedKey!==currentRange().key)return [];
     return project(records,key);
+  }
+  // Independent request lifetime for an editor: a periodic projection refresh
+  // must not abort a write that Google may already have applied.
+  function editorContext(){
+    const uid=ownerId,epoch=writeEpoch;
+    const valid=()=>!!uid&&ownerId===uid&&writeEpoch===epoch&&active()&&confirmed()&&navigator.onLine;
+    async function session(){
+      if(!valid())throw Error('OWNER_CHANGED');
+      const p=profile(),c=typeof supabaseClient!=='undefined'?supabaseClient:window.supabaseClient;
+      const {data,error}=await c.auth.getSession();
+      if(error||!valid()||data?.session?.user?.id!==uid||!data.session.access_token)throw Error('OWNER_CHANGED');
+      return {p,s:data.session};
+    }
+    return {valid,async api(action,extra){
+      const {p,s}=await session(),ctl=new AbortController();
+      const timer=setTimeout(()=>ctl.abort(),65000);
+      try{
+        const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+s.access_token,apikey:p.publishableKey},body:JSON.stringify({action,...extra}),cache:'no-store',credentials:'omit',signal:ctl.signal});
+        const d=await r.json();await session();
+        if(!r.ok||d?.ok!==true)throw Error(d?.error||'FAILED');return d;
+      }finally{clearTimeout(timer);}
+    },refresh:()=>{if(valid()){invalidate();ensure();}}};
+  }
+  async function openGoogleCreate(){
+    if(!writeAvailable||!writeAccounts.length||!confirmed())return;
+    const ctx=editorContext();
+    if(ctx.valid())await window.LubaNoteGoogleEventEditorGC11?.create(ctx,writeAccounts.filter(a=>a.calendar_write_granted===true),dayKey(calendarSelectedDay));
   }
   // GC5: independent layout, not a child of the native three-column swipe grid.
   function renderRow(target,item){
@@ -239,7 +281,7 @@
     menu.setAttribute('aria-label',tr('Podrobnosti Google položky','Google item details'));
     menu.textContent='⋮';
     window.LubaNoteIcons?.nastavJenIkonu?.(menu,'vice',['calendarAgendaMenuIcon']);
-    menu.addEventListener('click',async()=>{
+    const reminder=async()=>{
       if(menu.disabled||!itemsForDay(dayKey(calendarSelectedDay)).some(x=>x.id===item.id))return;
       const timed=!task&&item.timeKind==='timed'&&item.accountId&&item.eventId;
       const info=type+' · '+label+(item.endTime?' – '+item.endTime:'');
@@ -264,6 +306,21 @@
       }catch(e){
         if(sameOwner())window.otevriVyberovyModal?.({nadpis:item.text||type,popis:info+' · '+tr('Předvolby upozornění nejsou dostupné. Zkus to znovu nebo aktualizuj Google funkci na serveru.','Reminder preferences unavailable. Retry or update the server Google function.'),moznosti:[{hodnota:'close',popisek:tr('Zavřít','Close')}]});
       }finally{if(menu.isConnected)menu.disabled=false;}
+    };
+    menu.addEventListener('click',()=>{
+      if(menu.disabled||!itemsForDay(dayKey(calendarSelectedDay)).some(x=>x.id===item.id))return;
+      const account=writeAccounts.find(a=>a.google_sub===item.accountId);
+      if(task||!writeAvailable||account?.calendar_write_granted!==true||!window.LubaNoteGoogleEventEditorGC11){void reminder();return;}
+      const ctx=editorContext(),ids={accountId:item.accountId,calendarId:item.source,eventId:item.eventId};
+      const choices=[{hodnota:'edit',popisek:tr('Upravit událost','Edit event')}];
+      if(item.timeKind==='timed')choices.push({hodnota:'reminder',popisek:tr('Upozornění','Reminder')});
+      choices.push({hodnota:'delete',popisek:tr('Smazat událost','Delete event')});
+      window.otevriVyberovyModal?.({nadpis:tr('Google událost','Google event'),popis:item.text,moznosti:choices,zavritPoVyberu:false,poVyberu:async value=>{
+        window.zavriVyberovyModal?.();
+        if(!ctx.valid())return;
+        if(value==='reminder'){void reminder();return;}
+        await window.LubaNoteGoogleEventEditorGC11.edit(ctx,ids,value==='delete');
+      }});
     });
     actions.append(menu);card.append(body,actions);row.append(time,card);
     target.append(row);
