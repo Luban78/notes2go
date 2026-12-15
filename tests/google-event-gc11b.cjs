@@ -51,3 +51,10 @@ test('unchanged local date/time preserves original seconds',()=>{
   const original='2026-12-16T08:11:35.000Z';
   assert.equal(ui.toInstant(ui.localValue(new Date(original)),original),original);
 });
+
+test('calendar label does not duplicate primary account email',()=>{
+  assert.equal(ui.calendarLabel('test@example.com','test@example.com'),'test@example.com');
+  assert.equal(ui.calendarLabel(' TEST@example.com ','test@example.com'),'test@example.com');
+  assert.equal(ui.calendarLabel('Práce','test@example.com'),'Práce · test@example.com');
+  assert.equal(ui.calendarLabel('','test@example.com'),'test@example.com');
+});

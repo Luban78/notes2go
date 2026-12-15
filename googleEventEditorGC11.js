@@ -22,7 +22,11 @@
     if(b<=a)throw Error('BAD_REQUEST');
     return {title,description,allDay,start:a,end:b};
   }
-  if(typeof module!=='undefined'&&module.exports){module.exports={dayKey,localValue,shiftDay,toInstant,draftPayload};return;}
+  function calendarLabel(name,email){
+    const n=String(name||'').trim(),e=String(email||'').trim();
+    return !n||n.toLowerCase()===e.toLowerCase()?e:!e?n:n+' · '+e;
+  }
+  if(typeof module!=='undefined'&&module.exports){module.exports={dayKey,localValue,shiftDay,toInstant,draftPayload,calendarLabel};return;}
   if(typeof window==='undefined')return;
   const cs=()=>/^(cs|sk)/i.test(window.LubaNoteI18n?.ziskejLocale?.()||document.documentElement.lang||'cs');
   const tr=(c,e)=>cs()?c:e;
@@ -57,12 +61,41 @@
   }
   function input(type,value=''){const n=make('input');n.type=type;n.value=value;return n;}
   function btn(text,fn,cls='choiceDialogOption'){const b=make('button',text,cls);b.type='button';b.addEventListener('click',fn);return b;}
+  // Inline themed disclosure: no Android native select popup, and one target
+  // is shown as a read-only value. The button value is the stable target index.
+  function calendarControl(root,targets,isNew){
+    const field=make('div','','lnGC11Field');
+    const label=make('span',tr('Kalendář','Calendar'));
+    const target=make('button','','lnGC11Target');target.type='button';target.value='0';
+    const name=make('span',targets[0].label,'lnGC11TargetText');
+    const arrow=make('span','⌄','lnGC11TargetArrow');arrow.setAttribute('aria-hidden','true');
+    target.append(name,arrow);
+    target.title=targets[0].label;
+    target.setAttribute('aria-label',label.textContent+': '+targets[0].label);
+    const list=make('div','','lnGC11TargetList');list.hidden=true;
+    const canChoose=isNew&&targets.length>1;
+    target.disabled=!canChoose;
+    target.setAttribute('aria-expanded','false');
+    function show(open){list.hidden=!open;target.setAttribute('aria-expanded',String(open));}
+    const options=targets.map((t,i)=>{
+      const option=btn(t.label,()=>{
+        if(target.disabled)return;
+        target.value=String(i);name.textContent=t.label;target.title=t.label;
+        target.setAttribute('aria-label',label.textContent+': '+t.label);
+        options.forEach((o,j)=>o.setAttribute('aria-pressed',String(i===j)));
+        show(false);target.focus();
+      },'lnGC11TargetOption');
+      option.title=t.label;option.setAttribute('aria-pressed',String(i===0));list.append(option);
+      return option;
+    });
+    target.addEventListener('click',()=>show(list.hidden));
+    field.append(label,target,list);root.append(field);
+    return {target,lock(){show(false);target.disabled=true;options.forEach(o=>o.disabled=true);}};
+  }
   function form(root,ctx,targets,selectedDay,existing=null,deleting=false){
     root.replaceChildren();
     const isNew=!existing;
-    const target=make('select');
-    targets.forEach((t,i)=>{const o=make('option',t.label);o.value=String(i);target.append(o);});
-    control(tr('Kalendář','Calendar'),target,root);target.disabled=!isNew;
+    const {target,lock:lockTarget}=calendarControl(root,targets,isNew);
     const event=existing?.event;
     const title=input('text',event?.title||'');title.maxLength=500;
     const description=make('textarea');description.value=event?.description||'';description.maxLength=10000;description.rows=3;
@@ -73,7 +106,8 @@
     const endDay=input('date',event?.end?.date?shiftDay(event.end.date,-1):selectedDay);
     if(!deleting){
       control(tr('Název','Title'),title,root);
-      control(tr('Celý den','All day'),allDay,root);
+      const allDayRow=make('label','','lnGC11AllDay');
+      allDayRow.append(allDay,make('span',tr('Celý den','All day')));root.append(allDayRow);
       const timed=make('div','','lnGC11Times'),days=make('div','','lnGC11Times');
       control(tr('Začátek','Start'),start,timed);control(tr('Konec','End'),end,timed);
       control(tr('Od','From'),startDay,days);control(tr('Do včetně','Through'),endDay,days);
@@ -100,7 +134,7 @@
       catch(e){error.textContent=message(e);return;}
       busy=true;save.disabled=true;error.textContent=tr('Ukládám do Googlu…','Saving to Google…');
       const action=isNew?'createCalendarEvent':deleting?'deleteCalendarEvent':'updateCalendarEvent';
-      if(isNew){attempted=true;target.disabled=true;}
+      if(isNew){attempted=true;lockTarget();}
       try{
         const d=await ctx.api(action,{accountId:t.accountId,calendarId:t.calendarId,eventId,...(existing?{etag:event.etag}:{}),...payload});
         if(deleting?d.deleted!==true:d.event?.id!==eventId)throw Error('FAILED');
@@ -108,9 +142,10 @@
         ctx.refresh();
       }catch(e){
         if(root.isConnected){error.textContent=message(e);blocked=['EVENT_CONFLICT','EVENT_MISSING','EVENT_READ_ONLY'].includes(e?.message);}
-      }finally{busy=false;if(save.isConnected)save.disabled=blocked;if(attempted)target.disabled=true;}
+      }finally{busy=false;if(save.isConnected)save.disabled=blocked;if(attempted)lockTarget();}
     },'choiceDialogSave');
-    root.append(save,btn(tr('Zrušit','Cancel'),()=>{if(!busy)close();}));
+    const actions=make('div','','choiceDialogActions lnGC11Actions');
+    actions.append(btn(tr('Zrušit','Cancel'),()=>{if(!busy)close();},'choiceDialogSecondary'),save);root.append(actions);
   }
   async function create(ctx,accounts,day){
     const root=modal(tr('Google událost','Google event'));
@@ -121,7 +156,7 @@
       for(const a of accounts){
         const d=await ctx.api('calendars',{accountId:a.google_sub});
         if(!isOpen(root,ctx))return;
-        for(const c of d.calendars||[])if(c.selected===true&&['writer','owner'].includes(c.accessRole))targets.push({accountId:a.google_sub,calendarId:c.id,label:(c.name||c.id)+' · '+a.email});
+        for(const c of d.calendars||[])if(c.selected===true&&['writer','owner'].includes(c.accessRole))targets.push({accountId:a.google_sub,calendarId:c.id,label:calendarLabel(c.name||c.id,a.email)});
       }
       if(!targets.length){info(root,tr('Vyber v Nastavení alespoň jeden kalendář s právem zápisu.','Select at least one writable calendar in Settings.'));return;}
       if(isOpen(root,ctx))form(root,ctx,targets,day);
