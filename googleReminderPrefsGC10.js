@@ -35,7 +35,7 @@
   function openSettings(title,rows,save,valid,deliveryActive){
     if(typeof window.otevriNastavovaciModal!=='function')throw Error('UI_UNAVAILABLE');
     let saving=false;
-    const modalTitle=title+' — '+(deliveryActive?tr('APK pilot','APK pilot'):tr('zatím bez alarmů','alarms not active'));
+    const modalTitle=title;
     window.otevriNastavovaciModal({nadpis:modalTitle,polozky:rows,poUlozeni:async values=>{
       if(saving||!valid())throw Error('OWNER_CHANGED');
       saving=true;
@@ -58,7 +58,7 @@
     const p=d.preferences;
     if(typeof p?.enabled!=='boolean'||!validMinutes(p.minutes))throw Error('INVALID_PREFERENCE');
     const on=d.deliveryActive?tr('Zapnuto','On'):tr('Zapnout po aktivaci doručování','Enable when delivery is activated'),off=tr('Vypnuto','Off');
-    openSettings(tr('Google – předvolby upozornění','Google – reminder preferences'),[
+    openSettings(tr('Google upozornění','Google reminders'),[
       {klic:'enabled',popisek:tr('Automatické upozorňování','Automatic reminders'),hodnota:p.enabled?'on':'off',zobrazeni:p.enabled?on:off,moznosti:[option('on',on),option('off',off)]},
       minuteRow(String(p.minutes))
     ],async v=>{const parsed=parseChoice(v.minutes);if(parsed.mode!=='custom'||!['on','off'].includes(v.enabled))throw Error('BAD_REQUEST');await save({enabled:v.enabled==='on',minutes:parsed.minutes});},valid,d.deliveryActive===true);
@@ -69,7 +69,7 @@
     const fmt=n=>formatted(d.startAt,n);
     const def=tr('Výchozí: ','Default: ')+(p.enabled?fmt(p.minutes):tr('vypnuto globálně','globally off'));
     const extra=[option('default',def),option('off',tr('Bez upozornění','No reminder'))];
-    openSettings(tr('Upozornění tohoto výskytu','Reminder for this occurrence')+(p.enabled?'':tr(' (globálně vypnuto)',' (globally off)')),[
+    openSettings(tr('Upozornění','Reminder'),[
       minuteRow(o.mode==='custom'?String(o.minutes):o.mode,{startAt:d.startAt,extra,format:fmt})
     ],async v=>await save(parseChoice(v.minutes)),valid,d.deliveryActive===true);
   }

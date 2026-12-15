@@ -1,12 +1,12 @@
-// GC10B: Calendar/Tasks remain read-only in Google. Pilot alarm projection is service-only.
+// GC11A: optional Calendar event write consent; Google mutation APIs are not enabled yet.
 import {createWorker} from './gc10b.mjs';
+import {requestedScopes,grantedScopes,validGrant,sameUpgradeAccount} from './gc11a.mjs';
 const env=(key:string)=>Deno.env.get(key)||'';
 const base=env('SUPABASE_URL').replace(/\/$/,'');
 const anon=env('SUPABASE_ANON_KEY'), service=env('SUPABASE_SERVICE_ROLE_KEY');
 const client=env('GOOGLE_CALENDAR_CLIENT_ID'), secret=env('GOOGLE_CALENDAR_CLIENT_SECRET');
 const redirect=env('GOOGLE_CALENDAR_REDIRECT_URI'), keyB64=env('GOOGLE_CALENDAR_TOKEN_KEY_BASE64');
 const origins=new Set(['https://app.lubanote.com','https://test.lubanote.com','https://www.lubanote.com','https://localhost','http://localhost','capacitor://localhost']);
-const scopes=['openid','email','https://www.googleapis.com/auth/calendar.calendarlist.readonly','https://www.googleapis.com/auth/calendar.events.readonly','https://www.googleapis.com/auth/tasks.readonly'];
 const accountTable='lubanote_google_calendar_accounts', stateTable='lubanote_google_calendar_states';
 const enc=new TextEncoder(), dec=new TextDecoder();
 const eq=(s:string)=>encodeURIComponent(s);
@@ -78,7 +78,7 @@ async function calendars(uid:string,sub:string){
     const p=new URLSearchParams({maxResults:'250',minAccessRole:'reader',showHidden:'true'});
     if(next)p.set('pageToken',next);
     const data=await google('https://www.googleapis.com/calendar/v3/users/me/calendarList?'+p,access);
-    for(const c of data.items||[]) if(typeof c.id==='string'&&!c.deleted) result.push({id:c.id,name:String(c.summaryOverride||c.summary||c.id),color:c.backgroundColor||null,primary:c.primary===true,timeZone:c.timeZone||null,selected:a.selected_calendars.includes(c.id)});
+    for(const c of data.items||[]) if(typeof c.id==='string'&&!c.deleted) result.push({id:c.id,name:String(c.summaryOverride||c.summary||c.id),color:c.backgroundColor||null,primary:c.primary===true,timeZone:c.timeZone||null,accessRole:c.accessRole||null,selected:a.selected_calendars.includes(c.id)});
     next=data.nextPageToken||'';if(!next)return result;
   }
   throw Error('CALENDAR_LIST_TOO_LARGE');
@@ -229,14 +229,38 @@ async function callback(req:Request){
   const rows=await db(stateTable+'?state_hash=eq.'+await stateHash(state)+'&expires_at=gt.'+eq(new Date().toISOString()),'DELETE',undefined,'return=representation');
   if(rows?.length!==1||p.has('error')||!p.get('code'))return page(false);
   const s=rows[0];
+  const upgrade=typeof s.requested_account_sub==='string' && s.requested_account_sub.length>0;
+  let previous:any=null;
+  if(upgrade){
+    previous=await getAccount(s.user_id,s.requested_account_sub);
+    if(await stateHash(previous.refresh_cipher)!==s.requested_refresh_hash)return page(false);
+  }
   const t=await token({grant_type:'authorization_code',code:p.get('code')!,redirect_uri:redirect,code_verifier:s.verifier});
   if(typeof t.refresh_token!=='string'||!t.refresh_token)return page(false);
-  const granted=new Set(String(t.scope||'').split(/\s+/));
-  if(!scopes.slice(2).every(scope=>granted.has(scope)))return page(false);
+  const granted=grantedScopes(t.scope);
+  if(!validGrant(granted,upgrade))return page(false);
   const g=await google('https://openidconnect.googleapis.com/v1/userinfo',t.access_token);
   if(typeof g.sub!=='string'||!g.sub||typeof g.email!=='string'||g.email_verified!==true)return page(false);
-  // Preserve existing calendar selections on reconnection (do not reset).
-  await db(accountTable+'?on_conflict=user_id,google_sub','POST',{user_id:s.user_id,google_sub:g.sub,email:g.email,refresh_cipher:await seal(t.refresh_token,s.user_id,g.sub),updated_at:new Date().toISOString()},'resolution=merge-duplicates,return=minimal');
+  if(upgrade&&!sameUpgradeAccount(s.requested_account_sub,g.sub))return page(false);
+  // Only install a durable new grant after it is confirmed. An omitted scope
+  // on refresh means unchanged; an explicit reduced scope is rejected.
+  let refresh=t.refresh_token;
+  if(upgrade){
+    const checked=await token({grant_type:'refresh_token',refresh_token:refresh});
+    if(checked.scope!==undefined&&!validGrant(grantedScopes(checked.scope),true))return page(false);
+    if(typeof checked.refresh_token==='string'&&checked.refresh_token)refresh=checked.refresh_token;
+  }
+  const change={email:g.email,refresh_cipher:await seal(refresh,s.user_id,g.sub),calendar_write_granted:upgrade,updated_at:new Date().toISOString()};
+  if(upgrade){
+    // No upsert: a disconnected account must not be resurrected by an old grant.
+    // Compare the old cipher to avoid overwriting a concurrent reconnection.
+    const updated=await db(accountFilter(s.user_id,g.sub)+'&refresh_cipher=eq.'+eq(previous.refresh_cipher),'PATCH',change,'return=representation');
+    if(updated?.length!==1)return page(false);
+  }else{
+    // Preserve selected sources on normal reconnection. Read-only connection
+    // intentionally clears the UI write flag, even if Google retains consent.
+    await db(accountTable+'?on_conflict=user_id,google_sub','POST',{user_id:s.user_id,google_sub:g.sub,...change},'resolution=merge-duplicates,return=minimal');
+  }
   return page(true);
 }
 Deno.serve(async(req:Request)=>{
@@ -259,15 +283,24 @@ Deno.serve(async(req:Request)=>{
       return json(req,result.ok?200:503,result);
     }
     const uid=await owner(req);if(!uid)return json(req,401,{ok:false,error:'AUTH_REQUIRED'});
-    if(body?.action==='start'){
+    if(body?.action==='start'||body?.action==='startCalendarWrite'){
+      const upgrade=body.action==='startCalendarWrite';
+      let expectedSub:string|null=null, expectedHash:string|null=null, hint='';
+      if(upgrade){
+        const sub=body.accountId;
+        if(typeof sub!=='string'||!sub||sub.length>255)return json(req,400,{ok:false,error:'BAD_ACCOUNT'});
+        const a=await getAccount(uid,sub);
+        expectedSub=sub;expectedHash=await stateHash(a.refresh_cipher);hint=a.email;
+      }
       await tokenKey();const state=random(),verifier=random();
-      await db(stateTable+'?on_conflict=user_id','POST',{user_id:uid,state_hash:await stateHash(state),verifier,expires_at:new Date(Date.now()+10*60000).toISOString()},'resolution=merge-duplicates,return=minimal');
-      const p=new URLSearchParams({client_id:client,redirect_uri:redirect,response_type:'code',scope:scopes.join(' '),access_type:'offline',prompt:'consent select_account',state,code_challenge:b64(await hash(verifier)),code_challenge_method:'S256'});
+      await db(stateTable+'?on_conflict=user_id','POST',{user_id:uid,state_hash:await stateHash(state),verifier,expires_at:new Date(Date.now()+10*60000).toISOString(),requested_account_sub:expectedSub,requested_refresh_hash:expectedHash},'resolution=merge-duplicates,return=minimal');
+      const p=new URLSearchParams({client_id:client,redirect_uri:redirect,response_type:'code',scope:requestedScopes(upgrade).join(' '),access_type:'offline',prompt:'consent select_account',state,code_challenge:b64(await hash(verifier)),code_challenge_method:'S256'});
+      if(upgrade){p.set('include_granted_scopes','true');if(hint)p.set('login_hint',hint);}
       return json(req,200,{ok:true,url:'https://accounts.google.com/o/oauth2/v2/auth?'+p});
     }
     if(body?.action==='accounts'){
-      const accounts=await db(accountTable+'?user_id=eq.'+eq(uid)+'&select=google_sub,email,selected_calendars,selected_tasklists,updated_at&order=email.asc');
-      return json(req,200,{ok:true,accounts});
+      const accounts=await db(accountTable+'?user_id=eq.'+eq(uid)+'&select=google_sub,email,selected_calendars,selected_tasklists,updated_at,calendar_write_granted&order=email.asc');
+      return json(req,200,{ok:true,accounts,calendarWriteConsentAvailable:true});
     }
     if(body?.action==='registerGoogleAlarmDevice')return json(req,200,{ok:true,...await alarmWorker.register(uid,body)});
     if(body?.action==='reminderPreferences')return json(req,200,{ok:true,preferences:await reminderPreferences(uid),...await alarmHealth(uid)});

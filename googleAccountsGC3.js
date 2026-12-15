@@ -52,7 +52,7 @@
   }
   controls.append(connect,refresh); panel.append(hint,controls,status,reminderPrefs,launch,list);root.append(panel);
   const localize = () => {
-    hint.textContent=tr('Pouze čtení. Připojení nemění účet LubaNote. Google data procházejí LubaServerem. Firemní účet připoj pouze se souhlasem správce. Při zapnutých upozorněních se název a časy události předávají do APK přes Firebase. Doručování je zatím pilotní pro APK, nikoli PWA.','Read-only. LubaNote sign-in is unchanged. Google data passes through LubaServer. Connect work accounts only with administrator approval. When reminders are enabled, event title and times are sent to APK via Firebase. Delivery is an APK pilot, not PWA.');
+    hint.textContent=tr('Výchozí přístup je pouze pro čtení. Úpravy událostí vyžadují zvláštní souhlas. Připojení nemění účet LubaNote. Google data procházejí LubaServerem. Firemní účet připoj pouze se souhlasem správce. Při zapnutých upozorněních se název a časy události předávají do APK přes Firebase. Doručování je zatím pilotní pro APK, nikoli PWA.','Read-only by default. Editing events requires separate consent. LubaNote sign-in is unchanged. Google data passes through LubaServer. Connect work accounts only with administrator approval. When reminders are enabled, event title and times are sent to APK via Firebase. Delivery is an APK pilot, not PWA.');
     connect.textContent=tr('Připojit Google účet','Connect Google account');
     refresh.textContent=tr('Obnovit účty','Refresh accounts');
     reminderPrefs.textContent=tr('Google upozornění','Google reminders');
@@ -129,7 +129,7 @@
     }));
     block.append(saveButton);container.append(block);
   }
-  function render(accounts,g){
+  function render(accounts,g,writeConsentAvailable=false){
     list.replaceChildren();
     if(!accounts.length){list.append(element('p',tr('Zatím není připojen žádný Google účet.','No Google accounts connected yet.'),'lnGC3Hint'));return;}
     for(const a of accounts){
@@ -158,21 +158,34 @@
           })));
         details.prepend(confirm);
       });
-      actions.append(choose,disconnect);card.append(actions,details);list.append(card);
+      actions.append(choose);
+      if(writeConsentAvailable){
+        const allowed=a.calendar_write_granted===true;
+        card.append(element('p',allowed?tr('Souhlas s úpravami událostí udělen.','Event edit consent granted.'):tr('Pouze čtení událostí.','Read-only events.'),'lnGC3Hint'));
+        actions.append(button(allowed?tr('Obnovit oprávnění k úpravám','Renew edit permission'):tr('Povolit úpravy událostí','Allow event editing'),()=>{
+          if(!valid(g)||details.querySelector('.lnGC3Confirm'))return;
+          const confirm=element('div','','lnGC3Confirm');
+          confirm.append(element('p',tr('Google požádá o přístup k úpravám událostí tohoto účtu. Zatím žádné události neměníme. U pracovního účtu pokračuj jen se souhlasem správce.','Google will request event editing access for this account. No events are changed yet. Work accounts require administrator approval.')),
+            button(tr('Zrušit','Cancel'),()=>confirm.remove()),
+            button(tr('Pokračovat do Googlu','Continue to Google'),()=>{confirm.remove();void start(a.google_sub);}));
+          details.prepend(confirm);
+        }));
+      }
+      actions.append(disconnect);card.append(actions,details);list.append(card);
     }
   }
   function reload(){return run(async g=>{
     const d=await api(g,'accounts');
     if(!valid(g))return;
-    launch.replaceChildren();pending=false;render(d.accounts||[],g);
+    launch.replaceChildren();pending=false;render(d.accounts||[],g,d.calendarWriteConsentAvailable===true);
     status.textContent=tr('Účty načteny.','Accounts loaded.');
   });}
-  function start(){return run(async g=>{
+  function start(accountId=null){return run(async g=>{
     launch.replaceChildren();pending=false;
-    const d=await api(g,'start');const u=new URL(d.url);
+    const d=accountId?await api(g,'startCalendarWrite',{accountId}):await api(g,'start');const u=new URL(d.url);
     if(u.origin!=='https://accounts.google.com'||u.pathname!=='/o/oauth2/v2/auth'||u.searchParams.get('redirect_uri')!==endpoint||u.username||u.password)throw Error('FAILED');
     if(!valid(g))return;
-    const instructions=tr('Přihlas se u Googlu, poté se vrať sem a obnov účty. Odkaz platí 10 minut.','Sign in at Google, then return here and refresh accounts. Link expires in 10 minutes.');
+    const instructions=accountId?tr('Vyber stejný Google účet, potvrď oprávnění a poté obnov účty. Odkaz platí 10 minut.','Choose the same Google account, grant permission, then refresh accounts. Link expires in 10 minutes.'):tr('Přihlas se u Googlu, poté se vrať sem a obnov účty. Odkaz platí 10 minut.','Sign in at Google, then return here and refresh accounts. Link expires in 10 minutes.');
     if(native()){
       const plugin=window.Capacitor?.Plugins?.LubaNoteGoogleBrowserGC3;
       if(!plugin?.open)throw Error('BROWSER_UNAVAILABLE');
