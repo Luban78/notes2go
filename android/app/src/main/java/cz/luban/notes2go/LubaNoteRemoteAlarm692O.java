@@ -676,6 +676,7 @@ final class LubaNoteRemoteAlarm692O {
       String id = keys.optString(i, "");
       JSONObject row = records.optJSONObject(id);
       if (row == null) continue;
+      if(googleIdGC10B(id))continue; // GC10B: no native-note handoff for Google
       JSONArray times = row.optJSONArray("times");
       JSONArray kept=new JSONArray();
       long localAt=row.optLong("localAt692Z",0L);
@@ -774,8 +775,128 @@ final class LubaNoteRemoteAlarm692O {
     } catch(Exception ignored) {return false;}
   }
 
+  // GC10B: server-owned Google occurrences share the proven native alarm and
+  // delivered queue. They never enter the note-sync handoff or note-ID API.
+  private static final String GOOGLE_OWNER="googleOwnerGC10B";
+  private static final String GOOGLE_REVISION="googleRevisionGC10B";
+  private static final String GOOGLE_STAGE="googleStageGC10B";
+  private static boolean googleIdGC10B(String id) {return id!=null && id.matches("gc10b:[0-9a-f]{40}");}
+  private static boolean googleOwnedGC10B(Context ctx, JSONObject row) {
+    String owner=ctx.getSharedPreferences(PREF,Context.MODE_PRIVATE).getString(GOOGLE_OWNER,"");
+    return row!=null&&!owner.isEmpty()&&owner.equals(row.optString(GOOGLE_OWNER,""));
+  }
+  private static void collectGoogleCancelGC10B(java.util.List<String[]> list,String id,JSONObject row) {
+    for(String key:new String[]{"times","delivered"}) {
+      JSONArray a=row.optJSONArray(key);
+      if(a!=null)for(int j=0;j<a.length();j++) {
+        long at=a.optLong(j,0);if(at>0)list.add(new String[]{id,Long.toString(at)});
+      }
+    }
+  }
+  static synchronized boolean bindGoogleOwnerGC10B(Context ctx,String owner) {
+    if(owner==null||(!owner.isEmpty()&&!owner.matches("[0-9a-f]{16}")))return false;
+    SharedPreferences p=ctx.getSharedPreferences(PREF,Context.MODE_PRIVATE);
+    if(owner.equals(p.getString(GOOGLE_OWNER,"")))return true;
+    JSONObject rows=load(ctx);JSONArray ids=rows.names();
+    java.util.List<String[]> cancelList=new java.util.ArrayList<>();
+    if(ids!=null)for(int i=0;i<ids.length();i++){
+      String id=ids.optString(i,"");if(!googleIdGC10B(id))continue;
+      JSONObject row=rows.optJSONObject(id);
+      if(row!=null)collectGoogleCancelGC10B(cancelList,id,row);
+      rows.remove(id);
+    }
+    if(!p.edit().putString(GOOGLE_OWNER,owner).remove(GOOGLE_REVISION)
+      .remove(GOOGLE_STAGE).putString(RECORDS,rows.toString()).commit())return false;
+    for(String[] pair:cancelList)cancel(ctx,pair[0],Long.parseLong(pair[1]),"GC10B_OWNER_CHANGED");
+    return true;
+  }
+  static synchronized long googleStartGC10B(Context ctx,String id,long at) {
+    if(!googleIdGC10B(id))return 0L;
+    JSONObject row=load(ctx).optJSONObject(id);
+    return googleOwnedGC10B(ctx,row)&&isDeliveredTap699AB(ctx,id,at)?row.optLong("googleStartAt",0L):0L;
+  }
+  // Chunks may arrive in any order. Never reconcile a partial snapshot.
+  // An old in-flight FCM message cannot revive an earlier revision.
+  static synchronized void applyGoogleGC10B(Context ctx,java.util.Map<String,String> data) {
+    try {
+      SharedPreferences p=ctx.getSharedPreferences(PREF,Context.MODE_PRIVATE);
+      String owner=data.get("owner");
+      if(owner==null||owner.isEmpty()||!owner.equals(p.getString(GOOGLE_OWNER,"")))return;
+      long rev=Long.parseLong(data.get("revision"));
+      int part=Integer.parseInt(data.get("part")),total=Integer.parseInt(data.get("total"));
+      String chunk=data.get("rows");
+      if(rev<=p.getLong(GOOGLE_REVISION,0L)||rev>System.currentTimeMillis()+300000L||
+        total<1||total>12||part<0||part>=total||chunk==null||chunk.length()>3500)return;
+      JSONObject stage=new JSONObject(p.getString(GOOGLE_STAGE,"{}"));
+      long staged=stage.optLong("revision",0L);
+      if(rev<staged)return;
+      if(rev!=staged)stage=new JSONObject().put("revision",rev).put("total",total).put("parts",new JSONObject());
+      if(stage.optInt("total")!=total)return;
+      JSONObject parts=stage.getJSONObject("parts");parts.put(Integer.toString(part),new JSONArray(chunk));
+      if(parts.length()!=total){p.edit().putString(GOOGLE_STAGE,stage.toString()).commit();return;}
+      java.util.LinkedHashMap<String,JSONObject> fresh=new java.util.LinkedHashMap<>();
+      long now=System.currentTimeMillis();
+      for(int k=0;k<total;k++){
+        JSONArray arr=parts.getJSONArray(Integer.toString(k));
+        for(int j=0;j<arr.length();j++){
+          JSONArray a=arr.getJSONArray(j);
+          if(a.length()!=4)return;
+          String id=a.getString(0);long start=a.getLong(1),at=a.getLong(2);String title=a.getString(3);
+          if(!googleIdGC10B(id)||fresh.containsKey(id)||at<=0||start-at<60000L||start-at>86400000L||
+             start>now+2*86400000L||title.length()>100||fresh.size()>=80)return;
+          if(start<=now)continue;
+          fresh.put(id,new JSONObject().put("googleStartAt",start).put("googleAt",at)
+             .put(GOOGLE_OWNER,owner).put("title",title.isEmpty()?"Google Kalendář":title)
+             .put("preview","Google Kalendář · začátek "+new java.text.SimpleDateFormat("d. M. HH:mm",new java.util.Locale("cs","CZ")).format(new java.util.Date(start))));
+        }
+      }
+      JSONObject rows=load(ctx);JSONArray ids=rows.names();
+      java.util.List<String[]> cancelList=new java.util.ArrayList<>();
+      if(ids!=null)for(int i=0;i<ids.length();i++){
+        String id=ids.optString(i,"");if(!googleIdGC10B(id))continue;
+        JSONObject old=rows.optJSONObject(id);JSONObject next=fresh.get(id);
+        if(old==null){rows.remove(id);continue;}
+        if(next!=null&&googleOwnedGC10B(ctx,old)&&old.optLong("googleAt")==next.optLong("googleAt")&&
+          old.optLong("googleStartAt")==next.optLong("googleStartAt")){
+          // Keep the already-delivered or dismissed occurrence, even on retry.
+          next.put("times",old.optJSONArray("times")==null?new JSONArray():old.optJSONArray("times"));
+          next.put("delivered",old.optJSONArray("delivered")==null?new JSONArray():old.optJSONArray("delivered"));
+        }else if(next==null&&googleOwnedGC10B(ctx,old)&&old.optLong("googleStartAt")<=now){
+          // Past meetings are not reintroduced; retain already-delivered alerts
+          // until the user resolves them, just like ordinary LubaNote reminders.
+          JSONArray due=old.optJSONArray("times");
+          if(due!=null)for(int j=0;j<due.length();j++)if(due.optLong(j)>0)cancelList.add(new String[]{id,Long.toString(due.optLong(j))});
+          old.put("times",new JSONArray());
+          JSONArray delivered=old.optJSONArray("delivered");
+          if(delivered==null||delivered.length()==0)rows.remove(id);
+          continue;
+        }else{
+          collectGoogleCancelGC10B(cancelList,id,old);rows.remove(id);
+        }
+      }
+      for(java.util.Map.Entry<String,JSONObject> entry:fresh.entrySet()){
+        JSONObject row=entry.getValue();long at=row.optLong("googleAt");
+        if(!row.has("times"))row.put("times",at>=now-600000L?new JSONArray().put(at):new JSONArray());
+        if(!row.has("delivered"))row.put("delivered",new JSONArray());
+        rows.put(entry.getKey(),row);
+      }
+      if(!p.edit().putLong(GOOGLE_REVISION,rev).remove(GOOGLE_STAGE)
+        .putString(RECORDS,rows.toString()).commit())return;
+      for(String[] pair:cancelList)cancel(ctx,pair[0],Long.parseLong(pair[1]),"GC10B_SNAPSHOT_CHANGED");
+      for(java.util.Map.Entry<String,JSONObject> entry:fresh.entrySet()){
+        JSONArray times=entry.getValue().optJSONArray("times");
+        if(times==null||times.length()==0)continue;
+        long at=times.optLong(0);long current=System.currentTimeMillis();
+        if(at<=current&&entry.getValue().optLong("googleStartAt")>current)fire(ctx,entry.getKey(),at);
+        else if(at>current)schedule(ctx,entry.getKey(),at);
+      }
+      diag692X(ctx,"GC10B_SNAPSHOT",null,0,"rows="+fresh.size()+" chunks="+total);
+    }catch(Exception ignored){ /* never mutate from malformed or partial FCM */ }
+  }
+
   static synchronized void apply(Context ctx, java.util.Map<String,String> data) {
     final String id=data.get("noteId");
+    if(googleIdGC10B(id))return; // reserved for the authenticated Google snapshot route
     final String owner=data.get("owner");
     if (id==null || !id.matches("[a-zA-Z0-9_:-]{1,128}") || owner==null || !owner.matches("[0-9a-f]{16}")) return;
     final long revision;
@@ -909,6 +1030,7 @@ final class LubaNoteRemoteAlarm692O {
       if(!validNote692V(id)) continue;
       JSONObject row=records.optJSONObject(id);
       if(row==null) continue;
+      if(googleIdGC10B(id)&&!googleOwnedGC10B(ctx,row))continue;
       long head=earliest(row,now);
       JSONArray times=row.optJSONArray("times");
       if(times!=null) for(int j=0;j<times.length();j++) {
@@ -946,6 +1068,7 @@ final class LubaNoteRemoteAlarm692O {
       if(!validNote692V(id)) continue;
       JSONObject row=records.optJSONObject(id);
       if(row==null) continue;
+      if(googleIdGC10B(id)&&!googleOwnedGC10B(ctx,row))continue;
       JSONObject rule=row.optJSONObject("recurringRule699W");
       long oldNext=row.optLong("recurringNextAt699W",0L);
       if(LubaNoteRecurrence699W.valid(rule) && oldNext<=now) {
@@ -977,6 +1100,10 @@ final class LubaNoteRemoteAlarm692O {
     JSONObject row=records.optJSONObject(id);
     JSONArray times=row==null?null:row.optJSONArray("times");
     if (times==null) return;
+    if(googleIdGC10B(id)&&(!googleOwnedGC10B(ctx,row)||row.optLong("googleStartAt",0L)<=System.currentTimeMillis())){
+      try {row.put("times",new JSONArray());records.put(id,row);save(ctx,records);}catch(Exception ignored){}
+      return; // never notify after the meeting has begun or after sign-out
+    }
     boolean present=false;
     JSONArray rest=new JSONArray();
     for(int i=0;i<times.length();i++) {

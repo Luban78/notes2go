@@ -141,6 +141,36 @@
       return answer.data;
     } catch {return null;}
   }
+  // GC10B: owner binding precedes registration and is cleared on auth loss.
+  // This route is PROD-only and does not change note-token registration.
+  let googleBoundUserGC10B='',googleEpochGC10B=0;
+  let googleBindChainGC10B=Promise.resolve();
+  function bindGoogleGC10B(uid){
+    if(!isNative||typeof plugin.bindGoogleOwnerGC10B!=='function')return Promise.resolve(false);
+    googleBindChainGC10B=googleBindChainGC10B.catch(()=>{}).then(async()=>{
+      const answer=await plugin.bindGoogleOwnerGC10B({userId:uid});
+      if(answer?.bound===true){googleBoundUserGC10B=uid;return true;}return false;
+    });
+    return googleBindChainGC10B;
+  }
+  function clearGoogleGC10B(){googleEpochGC10B++;window.LubaNoteGoogleGC10BRegistered='';void bindGoogleGC10B('').catch(()=>{});}
+  for(const name of ['lubanote:auth-required','lubanote:auth-expired','lubanote:account-blocked','lubanote:account-access-denied'])window.addEventListener(name,clearGoogleGC10B);
+  let googleAuthSubscriptionGC10B=null,googleAuthClientGC10B=null;
+  async function ensureGoogleOwnerGC10B(session){
+    if(apiHost!=='api.lubanote.com'||typeof plugin?.bindGoogleOwnerGC10B!=='function')return false;
+    if(googleAuthClientGC10B!==supabaseClient){
+      googleAuthSubscriptionGC10B?.unsubscribe?.();googleAuthClientGC10B=supabaseClient;
+      googleAuthSubscriptionGC10B=supabaseClient?.auth?.onAuthStateChange?.((event,s)=>{
+        if(event==='SIGNED_OUT'||(googleBoundUserGC10B&&s?.user?.id!==googleBoundUserGC10B))clearGoogleGC10B();
+      })?.data?.subscription;
+    }
+    if(window.LubaNoteSupabase?.jeAktivniUcetPotvrzenProTentoBeh?.()!==true)return false;
+    const generation=googleEpochGC10B,uid=session?.user?.id;
+    const live=await currentSession();
+    if(generation!==googleEpochGC10B||!uid||live?.user?.id!==uid)return false;
+    if(googleBoundUserGC10B!==uid&&!await bindGoogleGC10B(uid))return false;
+    return generation===googleEpochGC10B;
+  }
   async function registerToken() {
     if (!isNative || registrationBusy || !navigator.onLine) return;
     const session = await currentSession();
@@ -151,9 +181,19 @@
       const result = await plugin.getToken();
       const token = String(result?.token || '');
       if (!token) return;
-      if (registeredToken === token && registeredUser === session.user.id) return;
-      const saved = await invoke({action:'register',deviceId:id,token});
-      if (saved?.registered) {registeredToken = token; registeredUser = session.user.id;}
+      const googleReady=await ensureGoogleOwnerGC10B(session).catch(()=>false);
+      if (registeredToken !== token || registeredUser !== session.user.id) {
+        const saved = await invoke({action:'register',deviceId:id,token});
+        if (saved?.registered) {registeredToken = token; registeredUser = session.user.id;}
+      }
+      if(googleReady&&registeredToken===token&&registeredUser===session.user.id){
+        // Server verifies this token against the existing FCM registry.
+        const epoch=googleEpochGC10B;
+        if(!window.LubaNoteGoogleGC10BRegistered||window.LubaNoteGoogleGC10BRegistered!==session.user.id+'|'+id+'|'+token){
+          const d=await supabaseClient.functions.invoke('lubanote-google-calendar',{body:{action:'registerGoogleAlarmDevice',deviceId:id,token}});
+          if(!d.error&&d.data?.ok===true&&epoch===googleEpochGC10B)window.LubaNoteGoogleGC10BRegistered=session.user.id+'|'+id+'|'+token;
+        }
+      }
     } catch { /* retry on resume */ }
     finally {registrationBusy = false;}
   }
@@ -191,6 +231,20 @@
       if (!tap?.pending || !/^[\w:-]{1,128}$/.test(String(tap.noteId || ''))) return;
       const token = String(tap.token || '');
       if (!token || (token === lastRemoteOpenToken && Date.now() - lastRemoteOpenSentAt < 30000)) return;
+      if(String(tap.noteId).startsWith('gc10b:')){
+        const session=await currentSession();
+        if(!session?.user?.id||!await ensureGoogleOwnerGC10B(session)||!Number.isFinite(Number(tap.googleStartAt))||Number(tap.googleStartAt)<=0)return;
+        // Never open a Google identifier as a LubaNote note or edit it.
+        const date=new Date(Number(tap.googleStartAt));
+        if(!document.getElementById('plannerModuleButton'))return;
+        document.getElementById('plannerModuleButton').click();
+        calendarSelectedDay=new Date(date.getFullYear(),date.getMonth(),date.getDate());
+        calendarCurrentDate=new Date(date.getFullYear(),date.getMonth(),1);
+        renderCalendar();
+        const resolved=await plugin.resolveRemoteOccurrence699DAQ({noteId:tap.noteId,at:String(tap.at),token});
+        if(resolved?.resolved===true)await plugin.ackRemoteOpen({token});
+        return;
+      }
       lastRemoteOpenToken = token;
       lastRemoteOpenSentAt = Date.now();
       window.LubaNoteStartupDiag?.zapis?.('REM-TAP', '696X REMOTE TAP DELIVERED | pending=true');

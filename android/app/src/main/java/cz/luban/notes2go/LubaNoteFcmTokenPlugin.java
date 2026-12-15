@@ -221,6 +221,20 @@ public class LubaNoteFcmTokenPlugin extends Plugin {
   }
 
   // 692T: Consume only after the original reminders screen actually opened.
+  @PluginMethod public void bindGoogleOwnerGC10B(PluginCall call) {
+    String uid=call.getString("userId","");
+    try {
+      String owner="";
+      if(!uid.isEmpty()){
+        if(!uid.matches("[0-9a-fA-F-]{36}"))throw new IllegalArgumentException();
+        byte[] digest=java.security.MessageDigest.getInstance("SHA-256")
+          .digest(uid.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        StringBuilder b=new StringBuilder();for(int i=0;i<8;i++)b.append(String.format(java.util.Locale.ROOT,"%02x",digest[i]&255));
+        owner=b.toString();
+      }
+      JSObject r=new JSObject();r.put("bound",LubaNoteRemoteAlarm692O.bindGoogleOwnerGC10B(getContext(),owner));call.resolve(r);
+    }catch(Exception e){call.reject("GC10B owner binding failed");}
+  }
   @PluginMethod public void getPendingRemoteOpen(PluginCall call) {
     SharedPreferences prefs = getContext().getSharedPreferences(LubaNoteRemoteOpen692T.PREF, Context.MODE_PRIVATE);
     String id = prefs.getString(LubaNoteRemoteOpen692T.NOTE, "");
@@ -232,6 +246,7 @@ public class LubaNoteFcmTokenPlugin extends Plugin {
       result.put("noteId", id);
       result.put("at", prefs.getLong(LubaNoteRemoteOpen692T.AT, 0L));
       result.put("token", token);
+      if(id.startsWith("gc10b:"))result.put("googleStartAt",LubaNoteRemoteAlarm692O.googleStartGC10B(getContext(),id,prefs.getLong(LubaNoteRemoteOpen692T.AT,0L)));
     }
     call.resolve(result);
   }

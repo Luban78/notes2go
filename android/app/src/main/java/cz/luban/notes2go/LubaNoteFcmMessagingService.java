@@ -15,6 +15,10 @@ public final class LubaNoteFcmMessagingService extends FirebaseMessagingService 
 
   @Override public void onMessageReceived(RemoteMessage message) {
     String kind = message.getData().get("kind");
+    if ("lubanote_google_alarm_gc10b".equals(kind)) {
+      LubaNoteRemoteAlarm692O.applyGoogleGC10B(this,message.getData());
+      return; // no pending note sync / handoff
+    }
     if (!"lubanote_sync_pending".equals(kind) && !"lubanote_alarm_update_692O".equals(kind)) return;
     SharedPreferences prefs = getSharedPreferences(PREFS,Context.MODE_PRIVATE);
     long next = prefs.getLong(GENERATION,0L) + 1L;
