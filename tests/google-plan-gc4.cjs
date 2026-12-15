@@ -118,7 +118,7 @@ test('GC10A event identity is scoped to account/calendar/occurrence',()=>{
  const rows=project([{kind:'event',id:'r',accountId:'a',source:'c',data:e}],'2026-12-15');
  assert.equal(rows[0].accountId,'a');assert.equal(rows[0].source,'c');assert.equal(rows[0].eventId,e.id);
 });
-test('GC10A preferences are service-only and delivery stays explicitly inactive',()=>{
+test('GC10A preferences are service-only; GC10B delivery requires explicit pilot activation',()=>{
  const fs=require('node:fs'),path=require('node:path');
  const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
  const sql=read('server/google-calendar/GC10A_schema.sql');
@@ -127,6 +127,7 @@ test('GC10A preferences are service-only and delivery stays explicitly inactive'
  assert.match(sql,/FOREIGN KEY \(user_id,google_sub\)/);assert.match(sql,/ON DELETE CASCADE/);
  assert.match(backend,/if\(!a\.selected_calendars\.includes\(calendarId\)\)/);
  assert.match(backend,/e\.eventType==='workingLocation'/);
- assert.match(backend,/deliveryActive:false/);
+ assert.match(backend,/GOOGLE_REMINDER_GC10B_ENABLED.*==='true'/);
+ assert.match(backend,/req\.headers\.get\('authorization'\)!=='Bearer '\+service/);
  assert.doesNotMatch(backend,/calendar\.events\.readonly.*calendar\.events['"]/);
 });

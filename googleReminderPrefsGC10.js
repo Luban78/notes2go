@@ -1,4 +1,4 @@
-/* GC10A: shared preference form. Explicitly not an alarm scheduler. */
+/* GC10B: shared reminder preferences; delivery state comes from the server. */
 (() => {
   'use strict';
   const presets=[5,10,15,30];
@@ -32,10 +32,10 @@
       moznosti:[...extra,...numbers.map(n=>option(String(n),format(n))),option('vlastni',tr('Vlastní počet minut','Custom minutes'))],
       vlastniVstup:{spoustecHodnota:'vlastni',nadpis:tr('Vlastní předstih','Custom lead time'),popisek:tr('Minuty předem (1–1440)','Minutes before (1–1440)'),min:1,max:1440,krok:'1',vychoziHodnota:10,vytvorZobrazeni:v=>format(Number(v))}};
   }
-  function openSettings(title,rows,save,valid){
+  function openSettings(title,rows,save,valid,deliveryActive){
     if(typeof window.otevriNastavovaciModal!=='function')throw Error('UI_UNAVAILABLE');
     let saving=false;
-    const modalTitle=title+' — '+tr('zatím bez alarmů','alarms not active');
+    const modalTitle=title+' — '+(deliveryActive?tr('APK pilot','APK pilot'):tr('zatím bez alarmů','alarms not active'));
     window.otevriNastavovaciModal({nadpis:modalTitle,polozky:rows,poUlozeni:async values=>{
       if(saving||!valid())throw Error('OWNER_CHANGED');
       saving=true;
@@ -57,11 +57,11 @@
   function openGlobal(d,save,valid){
     const p=d.preferences;
     if(typeof p?.enabled!=='boolean'||!validMinutes(p.minutes))throw Error('INVALID_PREFERENCE');
-    const on=tr('Zapnout po aktivaci doručování','Enable when delivery is activated'),off=tr('Vypnuto','Off');
+    const on=d.deliveryActive?tr('Zapnuto','On'):tr('Zapnout po aktivaci doručování','Enable when delivery is activated'),off=tr('Vypnuto','Off');
     openSettings(tr('Google – předvolby upozornění','Google – reminder preferences'),[
       {klic:'enabled',popisek:tr('Automatické upozorňování','Automatic reminders'),hodnota:p.enabled?'on':'off',zobrazeni:p.enabled?on:off,moznosti:[option('on',on),option('off',off)]},
       minuteRow(String(p.minutes))
-    ],async v=>{const parsed=parseChoice(v.minutes);if(parsed.mode!=='custom'||!['on','off'].includes(v.enabled))throw Error('BAD_REQUEST');await save({enabled:v.enabled==='on',minutes:parsed.minutes});},valid);
+    ],async v=>{const parsed=parseChoice(v.minutes);if(parsed.mode!=='custom'||!['on','off'].includes(v.enabled))throw Error('BAD_REQUEST');await save({enabled:v.enabled==='on',minutes:parsed.minutes});},valid,d.deliveryActive===true);
   }
   function openEvent(d,save,valid){
     const p=d.preferences,o=d.override;
@@ -69,9 +69,9 @@
     const fmt=n=>formatted(d.startAt,n);
     const def=tr('Výchozí: ','Default: ')+(p.enabled?fmt(p.minutes):tr('vypnuto globálně','globally off'));
     const extra=[option('default',def),option('off',tr('Bez upozornění','No reminder'))];
-    openSettings(tr('Upozornění tohoto výskytu','Reminder for this occurrence'),[
+    openSettings(tr('Upozornění tohoto výskytu','Reminder for this occurrence')+(p.enabled?'':tr(' (globálně vypnuto)',' (globally off)')),[
       minuteRow(o.mode==='custom'?String(o.minutes):o.mode,{startAt:d.startAt,extra,format:fmt})
-    ],async v=>await save(parseChoice(v.minutes)),valid);
+    ],async v=>await save(parseChoice(v.minutes)),valid,d.deliveryActive===true);
   }
   window.LubaNoteGoogleReminderPrefsGC10=Object.freeze({openGlobal,openEvent});
 })();

@@ -30,23 +30,32 @@
   const reminderPrefs=button('',()=>void run(async g=>{
     const d=await api(g,'reminderPreferences');
     if(!valid(g))return;
-    if(d.deliveryActive!==false)throw Error('INVALID_PREFERENCE');
+    if(typeof d.deliveryActive!=='boolean')throw Error('INVALID_PREFERENCE');
     const originalOwner=ownerId;
     const sameOwner=()=>valid(g)&&ownerId===originalOwner&&window.LubaNoteSupabase?.jeAktivniUcetPotvrzenProTentoBeh?.()===true;
     window.LubaNoteGoogleReminderPrefsGC10.openGlobal(d,async values=>{
       if(!sameOwner())throw Error('OWNER_CHANGED');
       const saved=await api(g,'saveReminderPreferences',values);
-      if(!sameOwner()||saved.deliveryActive!==false)throw Error('OWNER_CHANGED');
-      status.textContent=tr('Předvolby uloženy na serveru. Alarmy zatím neaktivní.','Preferences saved on server. Alarms not active yet.');
+      if(!sameOwner()||typeof saved.deliveryActive!=='boolean')throw Error('OWNER_CHANGED');
+      status.textContent=tr('Předvolby uloženy. ','Preferences saved. ')+deliveryText(saved);
     },sameOwner);
-    status.textContent=tr('Předvolby se synchronizují mezi zařízeními. Doručování zatím není aktivní.','Preferences are shared across devices. Delivery is not active yet.');
+    status.textContent=deliveryText(d);
   }));
+  function deliveryText(d){
+    if(!d.deliveryActive)return tr('Doručování zatím není aktivní na serveru.','Delivery is not active on the server.');
+    if(d.preferences?.enabled!==true)return tr('Automatická upozornění vypnuta. Změny se načítají při další kontrole serveru.','Automatic reminders off. Changes apply on the next server scan.');
+    if(d.deliveryStatus==='READY')return tr('APK pilot: server načetl kalendáře; přenos alarmů připraven pro ','APK pilot: calendars scanned; alarm transfer prepared for ')+String(d.deviceCount||0)+tr(' zařízení. Ověř skutečné doručení.',' devices. Verify actual delivery.');
+    if(d.deliveryStatus==='NO_DEVICE')return tr('Žádné kompatibilní APK není zaregistrováno. Otevři novou APK a přihlas se.','No compatible APK registered. Open the new APK and sign in.');
+    if(d.deliveryStatus==='RECONNECT_REQUIRED')return tr('Google souhlas vypršel. Připoj účet znovu.','Google access expired. Reconnect the account.');
+    if(d.deliveryStatus==='NOT_SYNCED')return tr('Čeká se na první kontrolu LubaServeru.','Waiting for the first LubaServer scan.');
+    return tr('Kontrola Google alarmů nedokončena: ','Google alarm scan incomplete: ')+String(d.deliveryStatus||'UNKNOWN');
+  }
   controls.append(connect,refresh); panel.append(hint,controls,status,reminderPrefs,launch,list);root.append(panel);
   const localize = () => {
-    hint.textContent=tr('Pouze čtení. Připojení nemění účet LubaNote. Google data procházejí LubaServerem. Firemní účet připoj pouze se souhlasem správce. Upozornění lze zatím pouze přednastavit.','Read-only. LubaNote sign-in is unchanged. Google data passes through LubaServer. Connect work accounts only with administrator approval. Reminder preferences can be configured; delivery is not active.');
+    hint.textContent=tr('Pouze čtení. Připojení nemění účet LubaNote. Google data procházejí LubaServerem. Firemní účet připoj pouze se souhlasem správce. Při zapnutých upozorněních se název a časy události předávají do APK přes Firebase. Doručování je zatím pilotní pro APK, nikoli PWA.','Read-only. LubaNote sign-in is unchanged. Google data passes through LubaServer. Connect work accounts only with administrator approval. When reminders are enabled, event title and times are sent to APK via Firebase. Delivery is an APK pilot, not PWA.');
     connect.textContent=tr('Připojit Google účet','Connect Google account');
     refresh.textContent=tr('Obnovit účty','Refresh accounts');
-    reminderPrefs.textContent=tr('Předvolby upozornění (zatím bez alarmů)','Reminder preferences (alarms not active)');
+    reminderPrefs.textContent=tr('Google upozornění','Google reminders');
   };
   localize();
   function setBusy(b){busy=b;for(const x of panel.querySelectorAll('button,input'))x.disabled=b;}

@@ -143,7 +143,7 @@
   }
   // GC10B: owner binding precedes registration and is cleared on auth loss.
   // This route is PROD-only and does not change note-token registration.
-  let googleBoundUserGC10B='',googleEpochGC10B=0;
+  let googleBoundUserGC10B='',googleEpochGC10B=0,googleRegisteredGC10B='',googleTapBusyGC10B=false;
   let googleBindChainGC10B=Promise.resolve();
   function bindGoogleGC10B(uid){
     if(!isNative||typeof plugin.bindGoogleOwnerGC10B!=='function')return Promise.resolve(false);
@@ -153,7 +153,7 @@
     });
     return googleBindChainGC10B;
   }
-  function clearGoogleGC10B(){googleEpochGC10B++;window.LubaNoteGoogleGC10BRegistered='';void bindGoogleGC10B('').catch(()=>{});}
+  function clearGoogleGC10B(){googleEpochGC10B++;googleRegisteredGC10B='';void bindGoogleGC10B('').catch(()=>{});}
   for(const name of ['lubanote:auth-required','lubanote:auth-expired','lubanote:account-blocked','lubanote:account-access-denied'])window.addEventListener(name,clearGoogleGC10B);
   let googleAuthSubscriptionGC10B=null,googleAuthClientGC10B=null;
   async function ensureGoogleOwnerGC10B(session){
@@ -169,7 +169,8 @@
     const live=await currentSession();
     if(generation!==googleEpochGC10B||!uid||live?.user?.id!==uid)return false;
     if(googleBoundUserGC10B!==uid&&!await bindGoogleGC10B(uid))return false;
-    return generation===googleEpochGC10B;
+    if(generation!==googleEpochGC10B){await bindGoogleGC10B('');return false;}
+    return true;
   }
   async function registerToken() {
     if (!isNative || registrationBusy || !navigator.onLine) return;
@@ -189,9 +190,9 @@
       if(googleReady&&registeredToken===token&&registeredUser===session.user.id){
         // Server verifies this token against the existing FCM registry.
         const epoch=googleEpochGC10B;
-        if(!window.LubaNoteGoogleGC10BRegistered||window.LubaNoteGoogleGC10BRegistered!==session.user.id+'|'+id+'|'+token){
+        if(!googleRegisteredGC10B||googleRegisteredGC10B!==session.user.id+'|'+id+'|'+token){
           const d=await supabaseClient.functions.invoke('lubanote-google-calendar',{body:{action:'registerGoogleAlarmDevice',deviceId:id,token}});
-          if(!d.error&&d.data?.ok===true&&epoch===googleEpochGC10B)window.LubaNoteGoogleGC10BRegistered=session.user.id+'|'+id+'|'+token;
+          if(!d.error&&d.data?.ok===true&&epoch===googleEpochGC10B)googleRegisteredGC10B=session.user.id+'|'+id+'|'+token;
         }
       }
     } catch { /* retry on resume */ }
@@ -232,6 +233,9 @@
       const token = String(tap.token || '');
       if (!token || (token === lastRemoteOpenToken && Date.now() - lastRemoteOpenSentAt < 30000)) return;
       if(String(tap.noteId).startsWith('gc10b:')){
+        if(googleTapBusyGC10B)return;
+        googleTapBusyGC10B=true;
+        try{
         const session=await currentSession();
         if(!session?.user?.id||!await ensureGoogleOwnerGC10B(session)||!Number.isFinite(Number(tap.googleStartAt))||Number(tap.googleStartAt)<=0)return;
         // Never open a Google identifier as a LubaNote note or edit it.
@@ -243,6 +247,7 @@
         renderCalendar();
         const resolved=await plugin.resolveRemoteOccurrence699DAQ({noteId:tap.noteId,at:String(tap.at),token});
         if(resolved?.resolved===true)await plugin.ackRemoteOpen({token});
+        }finally{googleTapBusyGC10B=false;}
         return;
       }
       lastRemoteOpenToken = token;
@@ -288,6 +293,7 @@
   }
   function scheduleResume() {setTimeout(() => {void resume();},400);}
   window.addEventListener('lubanote:auth-valid', scheduleResume);
+  window.addEventListener('lubanote:account-active', scheduleResume);
   window.addEventListener('online', scheduleResume);
   window.addEventListener('focus', scheduleResume);
   window.addEventListener('pageshow', scheduleResume);

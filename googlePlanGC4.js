@@ -255,11 +255,11 @@
       try{
         const data=await api(originalGeneration,'eventReminderPreference',ids);
         if(!sameOwner())return;
-        if(data.deliveryActive!==false)throw Error('INVALID_PREFERENCE');
+        if(typeof data.deliveryActive!=='boolean')throw Error('INVALID_PREFERENCE');
         window.LubaNoteGoogleReminderPrefsGC10.openEvent(data,async values=>{
           if(!sameOwner())throw Error('OWNER_CHANGED');
           const saved=await api(originalGeneration,'saveEventReminderPreference',{...ids,...values});
-          if(!sameOwner()||saved.deliveryActive!==false)throw Error('OWNER_CHANGED');
+          if(!sameOwner()||typeof saved.deliveryActive!=='boolean')throw Error('OWNER_CHANGED');
         },sameOwner);
       }catch(e){
         if(sameOwner())window.otevriVyberovyModal?.({nadpis:item.text||type,popis:info+' · '+tr('Předvolby upozornění nejsou dostupné. Zkus to znovu nebo aktualizuj Google funkci na serveru.','Reminder preferences unavailable. Retry or update the server Google function.'),moznosti:[{hodnota:'close',popisek:tr('Zavřít','Close')}]});

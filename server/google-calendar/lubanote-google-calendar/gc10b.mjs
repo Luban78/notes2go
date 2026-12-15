@@ -92,7 +92,7 @@ export function createWorker({db,google,accessFor,digest,oauthToken,send,clock=D
     const accounts=assertLimit(await db(userFilter(ACCOUNT_TABLE,uid)+'&select=google_sub,selected_calendars&order=google_sub.asc&limit=21'),20);
     const count=accounts.reduce((n,a)=>n+(Array.isArray(a.selected_calendars)?a.selected_calendars.length:0),0);
     if(count>12)throw Error('SOURCE_LIMIT');
-    const overrides=assertLimit(await db(userFilter(OVERRIDE_TABLE,uid)+'&select=google_sub,calendar_id,event_id,mode,minutes_before&order=google_sub.asc,calendar_id.asc,event_id.asc&limit=1001'),1000);
+    const overrides=assertLimit(await db(userFilter(OVERRIDE_TABLE,uid)+'&select=google_sub,calendar_id,event_id,mode,minutes_before&order=google_sub.asc,calendar_id.asc,event_id.asc&limit=501'),500);
     return {pref,accounts,overrides};
   }
   async function devices(uid){
@@ -165,6 +165,10 @@ export function createWorker({db,google,accessFor,digest,oauthToken,send,clock=D
         while(index<jobs.length){
           const {d,part}=jobs[index++];
           if(clock()>deadline)throw Error('SCAN_TIMEOUT');
+          // Revalidate this exact device immediately before sending. A token
+          // re-registered by another account must not receive the old projection.
+          const current=await db(userFilter('lubanote_fcm_tokens',uid)+'&device_id=eq.'+eq(d.device_id)+'&select=token&limit=1');
+          if(current?.length!==1||current[0].token!==d.token){failed++;continue;}
           const result=await send(d.token,auth,{kind:'lubanote_google_alarm_gc10b',v:'1',owner,revision,part:String(part),total:String(parts.length),rows:parts[part]},'300s');
           if(!result.ok){
             failed++;
