@@ -1,6 +1,7 @@
 // GC11A: optional Calendar event write consent; Google mutation APIs are not enabled yet.
 import {createWorker} from './gc10b.mjs';
-import {requestedScopes,grantedScopes,validGrant,sameUpgradeAccount} from './gc11a.mjs';
+import {requestedScopes,grantedScopes,validGrant,sameUpgradeAccount,EVENTS_WRITE} from './gc11a.mjs';
+import {writableRole,editable,validId,createId,eventBody,publicEvent} from './gc11b.mjs';
 const env=(key:string)=>Deno.env.get(key)||'';
 const base=env('SUPABASE_URL').replace(/\/$/,'');
 const anon=env('SUPABASE_ANON_KEY'), service=env('SUPABASE_SERVICE_ROLE_KEY');
@@ -60,7 +61,7 @@ async function google(url:string,access:string){
 }
 const accountFilter=(uid:string,sub:string)=>accountTable+'?user_id=eq.'+eq(uid)+'&google_sub=eq.'+eq(sub);
 async function getAccount(uid:string,sub:string){
-  const rows=await db(accountFilter(uid,sub)+'&select=google_sub,email,refresh_cipher,selected_calendars,selected_tasklists&limit=1');
+  const rows=await db(accountFilter(uid,sub)+'&select=google_sub,email,refresh_cipher,selected_calendars,selected_tasklists,calendar_write_granted&limit=1');
   if(!rows?.length)throw Error('ACCOUNT_NOT_FOUND');return rows[0];
 }
 async function accessFor(uid:string,sub:string){
@@ -69,7 +70,7 @@ async function accessFor(uid:string,sub:string){
   if(typeof t.refresh_token==='string'&&t.refresh_token){
     await db(accountFilter(uid,sub)+'&refresh_cipher=eq.'+eq(a.refresh_cipher),'PATCH',{refresh_cipher:await seal(t.refresh_token,uid,sub)});
   }
-  return {a,access:t.access_token as string};
+  return {a,access:t.access_token as string,scope:t.scope};
 }
 async function calendars(uid:string,sub:string){
   const {a,access}=await accessFor(uid,sub);
@@ -131,6 +132,71 @@ async function readEvents(uid:string,sub:string,body:any){
     reminders:e.reminders?.useDefault===true?{useDefault:true,overrides:d.defaultReminders||[]}:{useDefault:false,overrides:e.reminders?.overrides||[]}
   }));
   return {items,nextPageToken:d.nextPageToken||null,timeZone:d.timeZone||null};
+}
+// GC11B: Google is the only event store. Fail closed on missing consent,
+ // calendar role, version, unsupported event types and DB freeze.
+async function assertWriteActive(){
+  if(await db('rpc/lubanote_google_write_allowed_gc11b','POST',{})!==true)throw Error('MIGRATION_FROZEN');
+}
+async function googleWrite(url:string,access:string,method='GET',body?:unknown,etag?:string){
+  const headers:Record<string,string>={authorization:'Bearer '+access,'content-type':'application/json'};
+  if(etag)headers['If-Match']=etag;
+  const r=await fetch(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(15000)});
+  if(r.status===412||r.status===409)throw Error('EVENT_CONFLICT');
+  if(r.status===404||r.status===410)throw Error('EVENT_MISSING');
+  if(r.status===403)throw Error('GOOGLE_WRITE_DENIED');
+  if(r.status===401)throw Error('RECONNECT_REQUIRED');
+  if(!r.ok)throw Error('GOOGLE_API_FAILED');
+  return r.status===204?null:await r.json();
+}
+async function writeAccess(uid:string,sub:string){
+  const a=await getAccount(uid,sub);
+  if(a.calendar_write_granted!==true)throw Error('WRITE_CONSENT_REQUIRED');
+  // Require the current access-token scope, not just the saved UI indicator.
+  const current=await accessFor(uid,sub);
+  if(current.a.calendar_write_granted!==true)throw Error('WRITE_CONSENT_REQUIRED');
+  if(!grantedScopes(current.scope).has(EVENTS_WRITE))throw Error('WRITE_CONSENT_REQUIRED');
+  return current;
+}
+async function writeCalendar(uid:string,sub:string,body:any){
+  const id=body.calendarId;
+  if(!validId(id))throw Error('BAD_REQUEST');
+  const {a,access}=await writeAccess(uid,sub);
+  if(!a.selected_calendars.includes(id))throw Error('SOURCE_NOT_SELECTED');
+  const info=await googleWrite('https://www.googleapis.com/calendar/v3/users/me/calendarList/'+eq(id),access);
+  if(!writableRole(info?.accessRole)||info.deleted)throw Error('GOOGLE_WRITE_DENIED');
+  return {access,url:'https://www.googleapis.com/calendar/v3/calendars/'+eq(id)+'/events'};
+}
+async function calendarMutation(uid:string,sub:string,body:any){
+  await assertWriteActive();
+  const action=body.action;
+  const {access,url}=await writeCalendar(uid,sub,body);
+  if(action==='createCalendarEvent'){
+    if(!createId(body.eventId))throw Error('BAD_REQUEST');
+    const payload={...eventBody(body),id:body.eventId};
+    await assertWriteActive();
+    const e=await googleWrite(url+'?sendUpdates=none',access,'POST',payload);
+    if(e?.id!==body.eventId)throw Error('GOOGLE_API_FAILED');
+    return {event:publicEvent(e)};
+  }
+  if(!validId(body.eventId))throw Error('BAD_REQUEST');
+  const eventUrl=url+'/'+eq(body.eventId);
+  const old=await googleWrite(eventUrl,access);
+  if(!editable(old))throw Error('EVENT_READ_ONLY');
+  if(action==='getCalendarEvent')return {event:publicEvent(old)};
+  if(typeof body.etag!=='string'||body.etag!==old.etag)throw Error('EVENT_CONFLICT');
+  await assertWriteActive();
+  if(action==='deleteCalendarEvent'){
+    await googleWrite(eventUrl+'?sendUpdates=none',access,'DELETE',undefined,body.etag);
+    return {deleted:true};
+  }
+  // Patch only user-editable fields. Preserve all remaining Google metadata.
+  const payload=eventBody(body);
+  const wasAllDay=typeof old.start?.date==='string';
+  if(wasAllDay!==body.allDay)throw Error('EVENT_TYPE_CHANGE');
+  const e=await googleWrite(eventUrl+'?sendUpdates=none',access,'PATCH',payload,body.etag);
+  if(e?.id!==body.eventId)throw Error('GOOGLE_API_FAILED');
+  return {event:publicEvent(e)};
 }
 // GC10A: preferences only. Read scopes remain unchanged; no notification delivery.
 const prefsTable='lubanote_google_reminder_preferences', eventPrefsTable='lubanote_google_event_reminder_preferences';
@@ -300,13 +366,14 @@ Deno.serve(async(req:Request)=>{
     }
     if(body?.action==='accounts'){
       const accounts=await db(accountTable+'?user_id=eq.'+eq(uid)+'&select=google_sub,email,selected_calendars,selected_tasklists,updated_at,calendar_write_granted&order=email.asc');
-      return json(req,200,{ok:true,accounts,calendarWriteConsentAvailable:true});
+      return json(req,200,{ok:true,accounts,calendarWriteConsentAvailable:true,calendarEventWriteAvailable:true});
     }
     if(body?.action==='registerGoogleAlarmDevice')return json(req,200,{ok:true,...await alarmWorker.register(uid,body)});
     if(body?.action==='reminderPreferences')return json(req,200,{ok:true,preferences:await reminderPreferences(uid),...await alarmHealth(uid)});
     if(body?.action==='saveReminderPreferences')return json(req,200,{ok:true,preferences:await saveReminderPreferences(uid,body),...await alarmHealth(uid)});
     const sub=body?.accountId;
     if(typeof sub!=='string'||!sub||sub.length>255)return json(req,400,{ok:false,error:'BAD_ACCOUNT'});
+    if(['getCalendarEvent','createCalendarEvent','updateCalendarEvent','deleteCalendarEvent'].includes(body.action))return json(req,200,{ok:true,...await calendarMutation(uid,sub,body)});
     if(body.action==='eventReminderPreference')return json(req,200,{ok:true,...await readEventReminderPreference(uid,sub,body)});
     if(body.action==='saveEventReminderPreference')return json(req,200,{ok:true,...await readEventReminderPreference(uid,sub,body,true)});
     if(body.action==='calendars')return json(req,200,{ok:true,calendars:await calendars(uid,sub)});
@@ -335,7 +402,7 @@ Deno.serve(async(req:Request)=>{
     return json(req,400,{ok:false,error:'UNKNOWN_ACTION'});
   }catch(e){
     const code=e instanceof Error?e.message:'FAILED';
-    const safe=['NOT_CONFIGURED','ACCOUNT_NOT_FOUND','RECONNECT_REQUIRED','GOOGLE_API_FAILED','GOOGLE_TOKEN_FAILED','CALENDAR_LIST_TOO_LARGE','TASKLIST_TOO_LARGE','SOURCE_NOT_SELECTED','BAD_REQUEST','DB_FAILED','TOKEN_INVALID','EVENT_NOT_ELIGIBLE','DEVICE_NOT_REGISTERED'];
-    return json(req,code==='ACCOUNT_NOT_FOUND'?404:code==='SOURCE_NOT_SELECTED'?403:code==='BAD_REQUEST'||code==='EVENT_NOT_ELIGIBLE'?400:503,{ok:false,error:safe.includes(code)?code:'CALENDAR_SERVICE_FAILED'});
+    const safe=['NOT_CONFIGURED','ACCOUNT_NOT_FOUND','RECONNECT_REQUIRED','GOOGLE_API_FAILED','GOOGLE_TOKEN_FAILED','CALENDAR_LIST_TOO_LARGE','TASKLIST_TOO_LARGE','SOURCE_NOT_SELECTED','BAD_REQUEST','DB_FAILED','TOKEN_INVALID','EVENT_NOT_ELIGIBLE','DEVICE_NOT_REGISTERED','MIGRATION_FROZEN','WRITE_CONSENT_REQUIRED','GOOGLE_WRITE_DENIED','EVENT_CONFLICT','EVENT_MISSING','EVENT_READ_ONLY','EVENT_TYPE_CHANGE'];
+    return json(req,code==='ACCOUNT_NOT_FOUND'||code==='EVENT_MISSING'?404:['SOURCE_NOT_SELECTED','WRITE_CONSENT_REQUIRED','GOOGLE_WRITE_DENIED','EVENT_READ_ONLY'].includes(code)?403:['EVENT_CONFLICT','MIGRATION_FROZEN'].includes(code)?409:code==='BAD_REQUEST'||code==='EVENT_NOT_ELIGIBLE'||code==='EVENT_TYPE_CHANGE'?400:503,{ok:false,error:safe.includes(code)?code:'CALENDAR_SERVICE_FAILED'});
   }
 });
