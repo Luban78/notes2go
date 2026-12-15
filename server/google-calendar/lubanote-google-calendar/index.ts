@@ -131,6 +131,48 @@ async function readEvents(uid:string,sub:string,body:any){
   }));
   return {items,nextPageToken:d.nextPageToken||null,timeZone:d.timeZone||null};
 }
+// GC10A: preferences only. Read scopes remain unchanged; no notification delivery.
+const prefsTable='lubanote_google_reminder_preferences', eventPrefsTable='lubanote_google_event_reminder_preferences';
+function validMinutes(value:unknown):value is number {
+  return typeof value==='number'&&Number.isInteger(value)&&value>=1&&value<=1440;
+}
+async function reminderPreferences(uid:string){
+  const rows=await db(prefsTable+'?user_id=eq.'+eq(uid)+'&select=enabled,minutes_before&limit=1');
+  const r=rows?.[0];
+  return {enabled:r?.enabled===true,minutes:validMinutes(r?.minutes_before)?r.minutes_before:10};
+}
+async function saveReminderPreferences(uid:string,body:any){
+  if(typeof body.enabled!=='boolean'||!validMinutes(body.minutes))throw Error('BAD_REQUEST');
+  await db(prefsTable+'?on_conflict=user_id','POST',{user_id:uid,enabled:body.enabled,minutes_before:body.minutes,updated_at:new Date().toISOString()},'resolution=merge-duplicates,return=minimal');
+  return reminderPreferences(uid);
+}
+function eventPrefsFilter(uid:string,sub:string,calendarId:string,eventId:string){
+  return eventPrefsTable+'?user_id=eq.'+eq(uid)+'&google_sub=eq.'+eq(sub)+'&calendar_id=eq.'+eq(calendarId)+'&event_id=eq.'+eq(eventId);
+}
+async function checkedTimedEvent(uid:string,sub:string,body:any){
+  const calendarId=body.calendarId,eventId=body.eventId;
+  if(typeof calendarId!=='string'||!calendarId||calendarId.length>1024||typeof eventId!=='string'||!eventId||eventId.length>1024)throw Error('BAD_REQUEST');
+  const {a,access}=await accessFor(uid,sub);
+  if(!a.selected_calendars.includes(calendarId))throw Error('SOURCE_NOT_SELECTED');
+  const e=await google('https://www.googleapis.com/calendar/v3/calendars/'+eq(calendarId)+'/events/'+eq(eventId),access);
+  if(e?.id!==eventId||e.status==='cancelled'||e.eventType==='workingLocation'||typeof e.start?.dateTime!=='string')throw Error('EVENT_NOT_ELIGIBLE');
+  const start=Date.parse(e.start.dateTime);
+  if(!Number.isFinite(start))throw Error('EVENT_NOT_ELIGIBLE');
+  return {calendarId,eventId,startAt:new Date(start).toISOString()};
+}
+async function readEventReminderPreference(uid:string,sub:string,body:any,save=false){
+  if(save&&(!['default','off','custom'].includes(body.mode)||(body.mode==='custom'&&!validMinutes(body.minutes))))throw Error('BAD_REQUEST');
+  const e=await checkedTimedEvent(uid,sub,body);
+  const filter=eventPrefsFilter(uid,sub,e.calendarId,e.eventId);
+  if(save){
+    if(body.mode==='default')await db(filter,'DELETE');
+    else await db(eventPrefsTable+'?on_conflict=user_id,google_sub,calendar_id,event_id','POST',
+      {user_id:uid,google_sub:sub,calendar_id:e.calendarId,event_id:e.eventId,mode:body.mode,minutes_before:body.mode==='custom'?body.minutes:null,updated_at:new Date().toISOString()},'resolution=merge-duplicates,return=minimal');
+  }
+  const rows=await db(filter+'&select=mode,minutes_before&limit=1');
+  const row=rows?.[0];
+  return {preferences:await reminderPreferences(uid),override:{mode:row?.mode||'default',minutes:row?.mode==='custom'?row.minutes_before:null},startAt:e.startAt,deliveryActive:false};
+}
 async function callback(req:Request){
   const p=new URL(req.url).searchParams, state=p.get('state')||'';
   if(!/^[A-Za-z0-9_-]{43}$/.test(state))return page(false);
@@ -171,8 +213,12 @@ Deno.serve(async(req:Request)=>{
       const accounts=await db(accountTable+'?user_id=eq.'+eq(uid)+'&select=google_sub,email,selected_calendars,selected_tasklists,updated_at&order=email.asc');
       return json(req,200,{ok:true,accounts});
     }
+    if(body?.action==='reminderPreferences')return json(req,200,{ok:true,preferences:await reminderPreferences(uid),deliveryActive:false});
+    if(body?.action==='saveReminderPreferences')return json(req,200,{ok:true,preferences:await saveReminderPreferences(uid,body),deliveryActive:false});
     const sub=body?.accountId;
     if(typeof sub!=='string'||!sub||sub.length>255)return json(req,400,{ok:false,error:'BAD_ACCOUNT'});
+    if(body.action==='eventReminderPreference')return json(req,200,{ok:true,...await readEventReminderPreference(uid,sub,body)});
+    if(body.action==='saveEventReminderPreference')return json(req,200,{ok:true,...await readEventReminderPreference(uid,sub,body,true)});
     if(body.action==='calendars')return json(req,200,{ok:true,calendars:await calendars(uid,sub)});
     if(body.action==='tasklists')return json(req,200,{ok:true,tasklists:await tasklists(uid,sub)});
     if(body.action==='tasks')return json(req,200,{ok:true,...await readTasks(uid,sub,body)});
@@ -199,7 +245,7 @@ Deno.serve(async(req:Request)=>{
     return json(req,400,{ok:false,error:'UNKNOWN_ACTION'});
   }catch(e){
     const code=e instanceof Error?e.message:'FAILED';
-    const safe=['NOT_CONFIGURED','ACCOUNT_NOT_FOUND','RECONNECT_REQUIRED','GOOGLE_API_FAILED','GOOGLE_TOKEN_FAILED','CALENDAR_LIST_TOO_LARGE','TASKLIST_TOO_LARGE','SOURCE_NOT_SELECTED','BAD_REQUEST','DB_FAILED','TOKEN_INVALID'];
-    return json(req,code==='ACCOUNT_NOT_FOUND'?404:code==='SOURCE_NOT_SELECTED'?403:code==='BAD_REQUEST'?400:503,{ok:false,error:safe.includes(code)?code:'CALENDAR_SERVICE_FAILED'});
+    const safe=['NOT_CONFIGURED','ACCOUNT_NOT_FOUND','RECONNECT_REQUIRED','GOOGLE_API_FAILED','GOOGLE_TOKEN_FAILED','CALENDAR_LIST_TOO_LARGE','TASKLIST_TOO_LARGE','SOURCE_NOT_SELECTED','BAD_REQUEST','DB_FAILED','TOKEN_INVALID','EVENT_NOT_ELIGIBLE'];
+    return json(req,code==='ACCOUNT_NOT_FOUND'?404:code==='SOURCE_NOT_SELECTED'?403:code==='BAD_REQUEST'||code==='EVENT_NOT_ELIGIBLE'?400:503,{ok:false,error:safe.includes(code)?code:'CALENDAR_SERVICE_FAILED'});
   }
 });

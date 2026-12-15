@@ -27,11 +27,26 @@
   const list=element('div','','lnGC3List');
   const refresh=button('',()=>void reload());
   const connect=button('',()=>void start());
-  controls.append(connect,refresh); panel.append(hint,controls,status,launch,list);root.append(panel);
+  const reminderPrefs=button('',()=>void run(async g=>{
+    const d=await api(g,'reminderPreferences');
+    if(!valid(g))return;
+    if(d.deliveryActive!==false)throw Error('INVALID_PREFERENCE');
+    const originalOwner=ownerId;
+    const sameOwner=()=>valid(g)&&ownerId===originalOwner&&window.LubaNoteSupabase?.jeAktivniUcetPotvrzenProTentoBeh?.()===true;
+    window.LubaNoteGoogleReminderPrefsGC10.openGlobal(d,async values=>{
+      if(!sameOwner())throw Error('OWNER_CHANGED');
+      const saved=await api(g,'saveReminderPreferences',values);
+      if(!sameOwner()||saved.deliveryActive!==false)throw Error('OWNER_CHANGED');
+      status.textContent=tr('Předvolby uloženy na serveru. Alarmy zatím neaktivní.','Preferences saved on server. Alarms not active yet.');
+    },sameOwner);
+    status.textContent=tr('Předvolby se synchronizují mezi zařízeními. Doručování zatím není aktivní.','Preferences are shared across devices. Delivery is not active yet.');
+  }));
+  controls.append(connect,refresh); panel.append(hint,controls,status,reminderPrefs,launch,list);root.append(panel);
   const localize = () => {
-    hint.textContent=tr('Pouze čtení. Připojení nemění účet LubaNote. Google data procházejí LubaServerem. Firemní účet připoj pouze se souhlasem správce. Plán a upozornění zatím beze změny.','Read-only. LubaNote sign-in is unchanged. Google data passes through LubaServer. Connect work accounts only with administrator approval. Planner and reminders are not changed yet.');
+    hint.textContent=tr('Pouze čtení. Připojení nemění účet LubaNote. Google data procházejí LubaServerem. Firemní účet připoj pouze se souhlasem správce. Upozornění lze zatím pouze přednastavit.','Read-only. LubaNote sign-in is unchanged. Google data passes through LubaServer. Connect work accounts only with administrator approval. Reminder preferences can be configured; delivery is not active.');
     connect.textContent=tr('Připojit Google účet','Connect Google account');
     refresh.textContent=tr('Obnovit účty','Refresh accounts');
+    reminderPrefs.textContent=tr('Předvolby upozornění (zatím bez alarmů)','Reminder preferences (alarms not active)');
   };
   localize();
   function setBusy(b){busy=b;for(const x of panel.querySelectorAll('button,input'))x.disabled=b;}

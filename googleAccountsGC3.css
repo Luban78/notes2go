@@ -13,3 +13,5 @@
 #settingsModal .lnGC3Source input{flex:0 0 20px;width:20px;height:20px;accent-color:var(--color-accent)}
 #settingsModal .lnGC3Confirm{display:grid;gap:8px}
 #settingsModal .lnGC3Confirm p{margin:0;line-height:1.4}
+
+.lnGC10SaveError{margin:8px 0;color:var(--color-text-secondary);font-size:.88rem;line-height:1.4;overflow-wrap:anywhere}

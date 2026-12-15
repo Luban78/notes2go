@@ -103,3 +103,30 @@ test('GC9 native cards preserve swipe block, action handler, completion state an
  assert.match(r,/meta\.textContent = \["LubaNote", typ,/);
  assert.doesNotMatch(r,/vytvorHostitele|calendarAgendaMetaIcon/);
 });
+
+test('GC10A preferences validate presets, custom and midnight crossing without creating alarms',()=>{
+ const {validMinutes,parseChoice,previewAt}=require('../googleReminderPrefsGC10.js');
+ assert.equal(validMinutes(5),true);assert.equal(validMinutes(1440),true);
+ assert.equal(validMinutes(0),false);assert.equal(validMinutes(1.5),false);assert.equal(validMinutes('10'),false);assert.equal(validMinutes(1441),false);
+ assert.deepEqual(parseChoice('default'),{mode:'default'});assert.deepEqual(parseChoice('off'),{mode:'off'});
+ assert.deepEqual(parseChoice('17'),{mode:'custom',minutes:17});
+ assert.equal(previewAt('2026-12-15T00:05:00+01:00',10),Date.parse('2026-12-14T23:55:00+01:00'));
+ assert.equal(previewAt('invalid',10),null);assert.equal(previewAt('2026-12-15T08:00:00+01:00',0),null);
+});
+test('GC10A event identity is scoped to account/calendar/occurrence',()=>{
+ const e={id:'instance_20261215',title:'Meeting',start:{dateTime:'2026-12-15T08:00:00'},end:{dateTime:'2026-12-15T09:00:00'}};
+ const rows=project([{kind:'event',id:'r',accountId:'a',source:'c',data:e}],'2026-12-15');
+ assert.equal(rows[0].accountId,'a');assert.equal(rows[0].source,'c');assert.equal(rows[0].eventId,e.id);
+});
+test('GC10A preferences are service-only and delivery stays explicitly inactive',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+ const sql=read('server/google-calendar/GC10A_schema.sql');
+ const backend=read('server/google-calendar/lubanote-google-calendar/index.ts');
+ assert.match(sql,/ENABLE ROW LEVEL SECURITY/);assert.match(sql,/FROM PUBLIC,anon,authenticated/);
+ assert.match(sql,/FOREIGN KEY \(user_id,google_sub\)/);assert.match(sql,/ON DELETE CASCADE/);
+ assert.match(backend,/if\(!a\.selected_calendars\.includes\(calendarId\)\)/);
+ assert.match(backend,/e\.eventType==='workingLocation'/);
+ assert.match(backend,/deliveryActive:false/);
+ assert.doesNotMatch(backend,/calendar\.events\.readonly.*calendar\.events['"]/);
+});

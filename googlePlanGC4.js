@@ -33,7 +33,7 @@
       if(r.kind==='event'){
         if(e.status==='cancelled'||e.eventType==='workingLocation')continue;
         const timing=eventForDay(e,key);if(!timing)continue;
-        result.push({...timing,id:r.id,text:e.title||'',sourceType:'google-event',account:r.account,source:r.source,completed:false});
+        result.push({...timing,id:r.id,text:e.title||'',sourceType:'google-event',account:r.account,accountId:r.accountId,eventId:e.id,source:r.source,completed:false});
       }else if(r.kind==='task'&&e.dueDate===key&&e.status!=='completed'){
         result.push({plannedAt:key+'T00:00',timeKind:'dateOnly',id:r.id,text:e.title||'',sourceType:'google-task',account:r.account,source:r.source,completed:false});
       }
@@ -178,7 +178,7 @@
             for(const item of data){
               if(typeof item?.id!=='string')continue;
               const id=JSON.stringify([j.kind,j.accountId,j.source,item.id]);
-              snapshot.set(id,{id,kind:j.kind,account:j.account,source:j.source,data:item});
+              snapshot.set(id,{id,kind:j.kind,account:j.account,accountId:j.accountId,source:j.source,data:item});
             }
           }
         }
@@ -239,13 +239,31 @@
     menu.setAttribute('aria-label',tr('Podrobnosti Google položky','Google item details'));
     menu.textContent='⋮';
     window.LubaNoteIcons?.nastavJenIkonu?.(menu,'vice',['calendarAgendaMenuIcon']);
-    menu.addEventListener('click',()=>{
-      if(!itemsForDay(dayKey(calendarSelectedDay)).some(x=>x.id===item.id))return;
-      window.otevriVyberovyModal?.({
-        nadpis:item.text||type,
-        popis:type+' · '+label+(item.endTime?' – '+item.endTime:'')+' · '+tr('Zatím pouze čtení. Úpravy a připomínky budou doplněny později.','Read-only for now. Editing and reminders will be added later.'),
-        moznosti:[{hodnota:'close',popisek:tr('Zavřít','Close')}]
-      });
+    menu.addEventListener('click',async()=>{
+      if(menu.disabled||!itemsForDay(dayKey(calendarSelectedDay)).some(x=>x.id===item.id))return;
+      const timed=!task&&item.timeKind==='timed'&&item.accountId&&item.eventId;
+      const info=type+' · '+label+(item.endTime?' – '+item.endTime:'');
+      if(!timed){
+        window.otevriVyberovyModal?.({nadpis:item.text||type,popis:info+' · '+tr('Čas upozornění zde zatím nelze nastavit.','Reminder time cannot be set for this item yet.'),moznosti:[{hodnota:'close',popisek:tr('Zavřít','Close')}]});
+        return;
+      }
+      const originalOwner=ownerId,originalGeneration=generation;
+      const sameOwner=()=>active()&&confirmed()&&ownerId===originalOwner&&generation===originalGeneration;
+      if(!originalOwner)return;
+      const ids={accountId:item.accountId,calendarId:item.source,eventId:item.eventId};
+      menu.disabled=true;
+      try{
+        const data=await api(originalGeneration,'eventReminderPreference',ids);
+        if(!sameOwner())return;
+        if(data.deliveryActive!==false)throw Error('INVALID_PREFERENCE');
+        window.LubaNoteGoogleReminderPrefsGC10.openEvent(data,async values=>{
+          if(!sameOwner())throw Error('OWNER_CHANGED');
+          const saved=await api(originalGeneration,'saveEventReminderPreference',{...ids,...values});
+          if(!sameOwner()||saved.deliveryActive!==false)throw Error('OWNER_CHANGED');
+        },sameOwner);
+      }catch(e){
+        if(sameOwner())window.otevriVyberovyModal?.({nadpis:item.text||type,popis:info+' · '+tr('Předvolby upozornění nejsou dostupné. Zkus to znovu nebo aktualizuj Google funkci na serveru.','Reminder preferences unavailable. Retry or update the server Google function.'),moznosti:[{hodnota:'close',popisek:tr('Zavřít','Close')}]});
+      }finally{if(menu.isConnected)menu.disabled=false;}
     });
     actions.append(menu);card.append(body,actions);row.append(time,card);
     target.append(row);
