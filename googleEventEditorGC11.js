@@ -159,11 +159,34 @@
     field.append(label,target,list);root.append(field);
     return {target,lock(){show(false);target.disabled=true;options.forEach(o=>o.disabled=true);}};
   }
+  // A new event always starts as a normal event; the optional status is
+  // chosen only through this compact, explicitly labelled type control.
+  function eventTypeControl(root,selected,onSwitch){
+    const labels={normal:tr('Běžná událost','Regular event'),vacation:tr('Dovolená / Mimo kancelář','Out of office')};
+    const field=make('div','','lnGC11Field lnGC11TypeField');
+    const label=make('span',tr('Typ události','Event type'));
+    const button=btn(' ',()=>show(list.hidden),'lnGC11Target lnGC11TypeButton');
+    button.replaceChildren(make('span',labels[selected],'lnGC11TargetText'),make('span','⌄','lnGC11TargetArrow'));
+    button.setAttribute('aria-label',label.textContent+': '+labels[selected]);
+    button.setAttribute('aria-expanded','false');
+    const list=make('div','','lnGC11TargetList');list.hidden=true;
+    function show(open){list.hidden=!open;button.setAttribute('aria-expanded',String(open));}
+    const options=Object.keys(labels).map(key=>{
+      const option=btn(labels[key],()=>{
+        if(button.disabled)return;
+        show(false);
+        if(key!==selected){window.LubaNoteKeyboard?.skryjProModal?.();onSwitch(key);}
+        else button.focus();
+      },'lnGC11TargetOption lnGC11ModeOption');
+      option.setAttribute('aria-pressed',String(key===selected));list.append(option);return option;
+    });
+    field.append(label,button,list);root.append(field);
+    return {lock(){show(false);button.disabled=true;options.forEach(o=>o.disabled=true);}};
+  }
   function form(root,ctx,targets,selectedDay,existing=null,deleting=false){
     root.replaceChildren();
     const isNew=!existing;
-    const vacationButton=isNew&&targets.some(t=>t.primary)?btn(tr('Dovolená / Mimo kancelář','Out of office'),()=>vacationForm(root,ctx,targets,selectedDay),'lnGC11Target lnGC11TypeButton'):null;
-    if(vacationButton)root.append(vacationButton);
+    const typeControl=isNew&&targets.some(t=>t.primary)?eventTypeControl(root,'normal',()=>vacationForm(root,ctx,targets,selectedDay)):null;
     const {target,lock:lockTarget}=calendarControl(root,targets,isNew);
     const event=existing?.event;
     const title=keyboardField(input('text',event?.title||''),'google-event-title');title.maxLength=500;
@@ -216,7 +239,7 @@
       catch(e){error.textContent=message(e);return;}
       busy=true;save.disabled=true;error.textContent=tr('Ukládám do Googlu…','Saving to Google…');
       const action=isNew?'createCalendarEvent':deleting?'deleteCalendarEvent':'updateCalendarEvent';
-      if(isNew){attempted=true;lockTarget();if(vacationButton)vacationButton.disabled=true;}
+      if(isNew){attempted=true;lockTarget();typeControl?.lock();}
       try{
         const d=await ctx.api(action,{accountId:t.accountId,calendarId:t.calendarId,eventId,...(existing?{etag:event.etag}:{}),...payload});
         if(deleting?d.deleted!==true:d.event?.id!==eventId)throw Error('FAILED');
@@ -236,9 +259,8 @@
     const isNew=!existing,targets=isNew?allTargets.filter(t=>t.primary):allTargets;
     const event=existing?.event;
     if(!targets.length){info(root,tr('Vyber vlastní primární Google kalendář.','Select your primary Google calendar.'));return;}
-    const back=isNew?btn(tr('← Běžná událost','← Regular event'),()=>form(root,ctx,allTargets,day),'lnGC11Target lnGC11TypeButton'):null;
-    if(back)root.append(back);
-    root.append(make('strong',tr('Dovolená / Mimo kancelář','Out of office'),'lnGC11VacationHeading'));
+    const typeControl=isNew?eventTypeControl(root,'vacation',()=>form(root,ctx,allTargets,day)):null;
+    if(!isNew)root.append(make('strong',tr('Dovolená / Mimo kancelář','Out of office'),'lnGC11VacationHeading'));
     const {target,lock:lockTarget}=calendarControl(root,targets,isNew);
     const title=keyboardField(input('text',event?.title||tr('Dovolená','Out of office')),'google-vacation-title');title.maxLength=500;
     const description=keyboardField(make('textarea'),'google-vacation-description');description.value=event?.description||'';description.maxLength=10000;description.rows=2;
@@ -301,7 +323,7 @@
       let payload;
       try{payload=deleting?{}:vacationPayload(title.value,description.value,whole.checked,whole.checked?from.value:start.value,whole.checked?through.value:end.value,mode,mode==='declineNone'?'':reply.value,consent.checked,event);}
       catch(e){error.textContent=message(e);return;}
-      busy=true;save.disabled=true;if(back)back.disabled=true;lockTarget();
+      busy=true;save.disabled=true;typeControl?.lock();lockTarget();
       window.LubaNoteKeyboard?.skryjProModal?.();
       error.textContent=tr('Ukládám do Googlu…','Saving to Google…');
       const action=isNew?'createOutOfOffice':deleting?'deleteOutOfOffice':'updateOutOfOffice';

@@ -199,7 +199,9 @@ body.ln-luba-klavesnice-open .choiceDialog:has(.lnGC11Editor){max-height:100%;mi
 
 /* GC11C: genuine separation instead of shifting the header into a clipped parent. */
 @media(max-width:899px){#calendarScreen .calendarAgendaHeader{margin-bottom:3px;flex-shrink:0}}
-.lnGC11TypeButton{color:var(--color-accent);font-weight:600;justify-content:center}
+.lnGC11TypeButton{color:var(--color-text);font-weight:500;justify-content:space-between}
+.lnGC11TypeField .lnGC11TargetList{max-height:none}
+.lnGC11TypeField .lnGC11TargetOption{white-space:normal}
 .lnGC11VacationHeading{color:var(--color-accent);font-size:1.04rem}
 .lnGC11VacationModes{display:flex;flex-direction:column;gap:4px}
 .lnGC11ModeLabel{font-size:.85em;color:var(--color-text-secondary);font-weight:600}

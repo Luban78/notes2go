@@ -105,3 +105,14 @@ test('GC11C dedicated actions and primary calendar validation',()=>{
   assert.match(s,/info\.primary===true&&info\.accessRole==='owner'/);
   assert.match(s,/action==='createOutOfOffice'/);assert.match(s,/if\(!primary\|\|!vacationEditable\(old\)\)/);
 });
+
+test('GC11C new Google event defaults to normal and vacation needs explicit type selection',()=>{
+  const s=fs.readFileSync(path.resolve(__dirname,'../googleEventEditorGC11.js'),'utf8');
+  assert.match(s,/eventTypeControl\(root,'normal',\(\)=>vacationForm/);
+  assert.match(s,/eventTypeControl\(root,'vacation',\(\)=>form/);
+  assert.match(s,/if\(key!==selected\).*onSwitch\(key\)/);
+  assert.match(s,/const action=isNew\?'createCalendarEvent'/);
+  assert.match(s,/const action=isNew\?'createOutOfOffice'/);
+  assert.match(s,/typeControl\?\.lock\(\)/);
+  assert.match(s,/if\(isOpen\(root,ctx\)\)form\(root,ctx,targets,day\)/);
+});
