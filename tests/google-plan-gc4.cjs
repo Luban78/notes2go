@@ -126,7 +126,8 @@ test('GC10A preferences are service-only; GC10B delivery requires explicit pilot
  assert.match(sql,/ENABLE ROW LEVEL SECURITY/);assert.match(sql,/FROM PUBLIC,anon,authenticated/);
  assert.match(sql,/FOREIGN KEY \(user_id,google_sub\)/);assert.match(sql,/ON DELETE CASCADE/);
  assert.match(backend,/if\(!a\.selected_calendars\.includes\(calendarId\)\)/);
- assert.match(backend,/e\.eventType==='workingLocation'/);
+ assert.match(backend,/e\.eventType!=='workingLocation'/);
+ assert.match(backend,/\['workingLocation','outOfOffice'\]\.includes\(e\.eventType\)/);
  assert.match(backend,/GOOGLE_REMINDER_GC10B_ENABLED.*==='true'/);
  assert.match(backend,/req\.headers\.get\('authorization'\)!=='Bearer '\+service/);
  assert.doesNotMatch(backend,/calendar\.events\.readonly.*calendar\.events['"]/);
