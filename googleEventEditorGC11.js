@@ -150,7 +150,7 @@
         target.value=String(i);name.textContent=t.label;target.title=t.label;
         target.setAttribute('aria-label',label.textContent+': '+t.label);
         options.forEach((o,j)=>o.setAttribute('aria-pressed',String(i===j)));
-        show(false);target.focus();
+        show(false);target.dispatchEvent(new Event('change'));target.focus();
       },'lnGC11TargetOption');
       option.title=t.label;option.setAttribute('aria-pressed',String(i===0));list.append(option);
       return option;
