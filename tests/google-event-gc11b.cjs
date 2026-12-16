@@ -85,3 +85,23 @@ test('conversion PATCH clears obsolete date fields only on transition',async()=>
   assert.deepEqual(eventPatch(day,{start:{date:day.start}}),eventBody(day));
   assert.deepEqual(eventPatch(timed,{start:{dateTime:timed.start}}),eventBody(timed));
 });
+
+test('GC11C vacation is a timed opaque status, with explicit decline consent',async()=>{
+  const {vacationBody,vacationEditable}=await h;
+  const p=ui.vacationPayload('Dovolená','',true,'2026-12-17','2027-01-05','declineNone','',false);
+  assert.equal(p.start,new Date('2026-12-17T00:00').toISOString());assert.equal(p.end,new Date('2027-01-06T00:00').toISOString());
+  const b=vacationBody(p,true);assert.equal(b.eventType,'outOfOffice');assert.equal(b.transparency,'opaque');assert.equal(b.outOfOfficeProperties.autoDeclineMode,'declineNone');
+  assert.equal(vacationBody(p,false).eventType,undefined);
+  assert.throws(()=>vacationBody({...p,allDay:true},true));assert.throws(()=>vacationBody({...p,declineMode:'invalid'},true));
+  assert.throws(()=>vacationBody({...p,declineMode:'declineAllConflictingInvitations'},true));
+  assert.equal(vacationBody({...p,declineMode:'declineAllConflictingInvitations',confirmDecline:true},true).outOfOfficeProperties.autoDeclineMode,'declineAllConflictingInvitations');
+  const e={id:'ln'+'a'.repeat(32),eventType:'outOfOffice',etag:'x',start:b.start,end:b.end};
+  assert(vacationEditable(e));assert(!vacationEditable({...e,id:'external'}));assert(!vacationEditable({...e,attendees:[{}]}));
+  const {eventForDay}=require('../googlePlanGC4.js');assert.equal(eventForDay(e,'2026-12-17').timeKind,'allDay');assert.equal(eventForDay(e,'2027-01-05').timeKind,'allDay');assert.equal(eventForDay(e,'2027-01-06'),null);
+});
+test('GC11C dedicated actions and primary calendar validation',()=>{
+  const s=fs.readFileSync(path.resolve(__dirname,'../server/google-calendar/lubanote-google-calendar/index.ts'),'utf8');
+  assert.match(s,/if\(!primary\)throw Error\('OOO_PRIMARY_REQUIRED'\)/);
+  assert.match(s,/info\.primary===true&&info\.accessRole==='owner'/);
+  assert.match(s,/action==='createOutOfOffice'/);assert.match(s,/if\(!primary\|\|!vacationEditable\(old\)\)/);
+});

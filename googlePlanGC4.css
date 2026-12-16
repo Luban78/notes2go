@@ -197,5 +197,14 @@ body:has(.choiceModal:not([hidden]) .lnGC11Editor) #timePickerModal{z-index:1000
 body.ln-luba-klavesnice-open .choiceModal:has(.lnGC11Editor){bottom:var(--ln-lk-height,260px)}
 body.ln-luba-klavesnice-open .choiceDialog:has(.lnGC11Editor){max-height:100%;min-height:0}
 
-/* Three-pixel clearance above first planner item on mobile. No change to grid size. */
-@media(max-width:899px){#calendarScreen .calendarAgendaHeader{position:relative;top:-3px}}
+/* GC11C: genuine separation instead of shifting the header into a clipped parent. */
+@media(max-width:899px){#calendarScreen .calendarAgendaHeader{margin-bottom:3px;flex-shrink:0}}
+.lnGC11TypeButton{color:var(--color-accent);font-weight:600;justify-content:center}
+.lnGC11VacationHeading{color:var(--color-accent);font-size:1.04rem}
+.lnGC11VacationModes{display:flex;flex-direction:column;gap:4px}
+.lnGC11ModeLabel{font-size:.85em;color:var(--color-text-secondary);font-weight:600}
+.lnGC11ModeOption{white-space:normal;overflow-wrap:normal}
+.lnGC11ModeOption[aria-pressed=true]{background:color-mix(in srgb,var(--color-surface) 86%,var(--color-accent))}
+.lnGC11Consent{font-size:.85em;line-height:1.3}
+.lnGC11Editor [hidden]{display:none!important}
+.lnGC8Card.lnGC11VacationCard{--ln-gc8-marker:var(--color-accent)}

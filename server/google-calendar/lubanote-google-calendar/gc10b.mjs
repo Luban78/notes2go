@@ -20,7 +20,7 @@ export async function buildProjection({enabled,minutes,events,overrides,now,dige
   const groups=new Map();
   for(const entry of events){
     const e=entry.event;
-    if(!e||typeof e.id!=='string'||e.status==='cancelled'||e.eventType==='workingLocation'||
+    if(!e||typeof e.id!=='string'||e.status==='cancelled'||['workingLocation','outOfOffice'].includes(e.eventType)||
        typeof e.start?.dateTime!=='string'||e.attendees?.some(a=>a.self===true&&a.responseStatus==='declined'))continue;
     const start=Date.parse(e.start.dateTime);
     if(!Number.isSafeInteger(start)||start<=now||start>now+DAY+90*MIN)continue;

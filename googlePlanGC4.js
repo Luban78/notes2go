@@ -22,6 +22,7 @@
     const start=new Date(event.start.dateTime||''),end=new Date(event.end.dateTime||'');
     if(!Number.isFinite(+start)||!Number.isFinite(+end)||end<start)return null;
     if(start>=nextDay(day)||(end<=day&&!(+end===+start&&+start===+day)))return null;
+    if(event.eventType==='outOfOffice'&&start<=day&&end>=nextDay(day))return {plannedAt:key+'T00:00',timeKind:'allDay'};
     const begins=dayKey(start)===key,ends=dayKey(end)===key;
     return {plannedAt:key+'T'+(begins?clock(start):'00:00'),timeKind:begins?'timed':'continues',startTime:begins?clock(start):null,endTime:ends?clock(end):null};
   }
@@ -33,7 +34,7 @@
       if(r.kind==='event'){
         if(e.status==='cancelled'||e.eventType==='workingLocation')continue;
         const timing=eventForDay(e,key);if(!timing)continue;
-        result.push({...timing,id:r.id,text:e.title||'',sourceType:'google-event',account:r.account,accountId:r.accountId,eventId:e.id,source:r.source,editable:e.editable===true,completed:false});
+        result.push({...timing,id:r.id,text:e.title||'',sourceType:'google-event',account:r.account,accountId:r.accountId,eventId:e.id,source:r.source,eventType:e.eventType||'default',editable:e.editable===true,completed:false});
       }else if(r.kind==='task'&&e.dueDate===key&&e.status!=='completed'){
         result.push({plannedAt:key+'T00:00',timeKind:'dateOnly',id:r.id,text:e.title||'',sourceType:'google-task',account:r.account,source:r.source,completed:false});
       }
@@ -256,17 +257,17 @@
   function renderRow(target,item){
     const row=make('div','','calendarAgendaItem lnGC4Row lnGC5Row lnGC8Row');
     const time=make('div','','calendarAgendaTime lnGC5Time');
-    const task=item.sourceType==='google-task';
-    const type=task?tr('Google Úkol','Google Task'):tr('Google Kalendář','Google Calendar');
+    const task=item.sourceType==='google-task',vacation=item.eventType==='outOfOffice';
+    const type=task?tr('Google Úkol','Google Task'):vacation?tr('Google · Mimo kancelář','Google · Out of office'):tr('Google Kalendář','Google Calendar');
     const title=make('div',item.text||tr('Bez názvu','Untitled'),'lnGC5Title');
     title.title=title.textContent;
     const label=item.timeKind==='allDay'?tr('Celý den','All day'):item.timeKind==='dateOnly'?tr('Bez času','No time'):item.timeKind==='continues'?tr('Pokračuje','Continues'):item.startTime||'';
     time.append(make('span',label,'lnGC5Start'));
     const card=make('div','','lnGC8Card');
-    if(task)card.classList.add('lnGC8Task');
+    if(task)card.classList.add('lnGC8Task');if(vacation)card.classList.add('lnGC11VacationCard');
     const body=make('div','','lnGC8Body');
     const meta=make('div','','lnGC8Meta');
-    meta.append(make('span',task?tr('Google Tasks','Google Tasks'):tr('Google Kalendář','Google Calendar'),'lnGC8Provider'));
+    meta.append(make('span',task?tr('Google Tasks','Google Tasks'):vacation?tr('Google · Mimo kancelář','Google · Out of office'):tr('Google Kalendář','Google Calendar'),'lnGC8Provider'));
     if(item.endTime&&item.timeKind!=='allDay'){
       meta.append(make('span','·','lnGC8Dot'));
       meta.append(make('span',tr('do ','until ')+item.endTime,'lnGC8End'));
@@ -283,7 +284,7 @@
     window.LubaNoteIcons?.nastavJenIkonu?.(menu,'vice',['calendarAgendaMenuIcon']);
     const reminder=async()=>{
       if(menu.disabled||!itemsForDay(dayKey(calendarSelectedDay)).some(x=>x.id===item.id))return;
-      const timed=!task&&item.timeKind==='timed'&&item.accountId&&item.eventId;
+      const timed=!task&&!vacation&&item.timeKind==='timed'&&item.accountId&&item.eventId;
       const info=type+' · '+label+(item.endTime?' – '+item.endTime:'');
       if(!timed){
         window.otevriVyberovyModal?.({nadpis:item.text||type,popis:info+' · '+tr('Čas upozornění zde zatím nelze nastavit.','Reminder time cannot be set for this item yet.'),moznosti:[{hodnota:'close',popisek:tr('Zavřít','Close')}]});
@@ -313,7 +314,7 @@
       if(task||item.editable!==true||!writeAvailable||account?.calendar_write_granted!==true||!window.LubaNoteGoogleEventEditorGC11){void reminder();return;}
       const ctx=editorContext(),ids={accountId:item.accountId,calendarId:item.source,eventId:item.eventId};
       const choices=[{hodnota:'edit',popisek:tr('Upravit událost','Edit event')}];
-      if(item.timeKind==='timed')choices.push({hodnota:'reminder',popisek:tr('Upozornění','Reminder')});
+      if(!vacation&&item.timeKind==='timed')choices.push({hodnota:'reminder',popisek:tr('Upozornění','Reminder')});
       choices.push({hodnota:'delete',popisek:tr('Smazat událost','Delete event')});
       window.otevriVyberovyModal?.({nadpis:tr('Google událost','Google event'),popis:item.text,moznosti:choices,zavritPoVyberu:false,poVyberu:async value=>{
         window.zavriVyberovyModal?.();

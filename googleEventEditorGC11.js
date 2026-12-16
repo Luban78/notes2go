@@ -32,11 +32,16 @@
     if(previous[0]===first&&previous[1]===last&&previousEnd>previousStart)return [previousStart,previousEnd];
     return [first+'T09:00',last+'T10:00'];
   }
+  function vacationPayload(title,description,wholeDays,start,end,mode,message,confirmed,original){
+    const a=wholeDays?start+'T00:00':start,b=wholeDays?shiftDay(end,1)+'T00:00':end;
+    const payload=draftPayload(title,description,false,a,b,original);
+    return {...payload,declineMode:mode,declineMessage:message,confirmDecline:confirmed};
+  }
   function calendarLabel(name,email){
     const n=String(name||'').trim(),e=String(email||'').trim();
     return !n||n.toLowerCase()===e.toLowerCase()?e:!e?n:n+' · '+e;
   }
-  if(typeof module!=='undefined'&&module.exports){module.exports={dayKey,localValue,shiftDay,toInstant,draftPayload,calendarLabel,timedDays,daysTimed};return;}
+  if(typeof module!=='undefined'&&module.exports){module.exports={dayKey,localValue,shiftDay,toInstant,draftPayload,calendarLabel,timedDays,daysTimed,vacationPayload};return;}
   if(typeof window==='undefined')return;
   const cs=()=>/^(cs|sk)/i.test(window.LubaNoteI18n?.ziskejLocale?.()||document.documentElement.lang||'cs');
   const tr=(c,e)=>cs()?c:e;
@@ -50,6 +55,7 @@
       case 'EVENT_MISSING':return tr('Událost už v Googlu není dostupná.','Event is no longer available.');
       case 'MIGRATION_FROZEN':return tr('Úpravy jsou během migrace pozastavené.','Editing is paused during migration.');
       case 'GOOGLE_WRITE_DENIED':case 'SOURCE_NOT_SELECTED':return tr('Do tohoto kalendáře nemáš právo zapisovat nebo není vybraný.','Calendar is not writable or selected.');
+      case 'OOO_PRIMARY_REQUIRED':return tr('Dovolenou lze nastavit pouze ve vlastním primárním kalendáři.','Out of office requires your primary calendar.');
       case 'EVENT_TYPE_CHANGE':return tr('Server zatím nepodporuje převod celodenní události.','The server does not yet support changing all-day status.');
       case 'BAD_REQUEST':return tr('Vyplň název a platný čas konce po začátku.','Enter a title and valid end after start.');
       case 'OWNER_CHANGED':return tr('Přihlášení nebo připojení se změnilo.','Account or connection changed.');
@@ -156,6 +162,8 @@
   function form(root,ctx,targets,selectedDay,existing=null,deleting=false){
     root.replaceChildren();
     const isNew=!existing;
+    const vacationButton=isNew&&targets.some(t=>t.primary)?btn(tr('Dovolená / Mimo kancelář','Out of office'),()=>vacationForm(root,ctx,targets,selectedDay),'lnGC11Target lnGC11TypeButton'):null;
+    if(vacationButton)root.append(vacationButton);
     const {target,lock:lockTarget}=calendarControl(root,targets,isNew);
     const event=existing?.event;
     const title=keyboardField(input('text',event?.title||''),'google-event-title');title.maxLength=500;
@@ -208,7 +216,7 @@
       catch(e){error.textContent=message(e);return;}
       busy=true;save.disabled=true;error.textContent=tr('Ukládám do Googlu…','Saving to Google…');
       const action=isNew?'createCalendarEvent':deleting?'deleteCalendarEvent':'updateCalendarEvent';
-      if(isNew){attempted=true;lockTarget();}
+      if(isNew){attempted=true;lockTarget();if(vacationButton)vacationButton.disabled=true;}
       try{
         const d=await ctx.api(action,{accountId:t.accountId,calendarId:t.calendarId,eventId,...(existing?{etag:event.etag}:{}),...payload});
         if(deleting?d.deleted!==true:d.event?.id!==eventId)throw Error('FAILED');
@@ -217,6 +225,92 @@
       }catch(e){
         if(root.isConnected){error.textContent=message(e);blocked=['EVENT_CONFLICT','EVENT_MISSING','EVENT_READ_ONLY'].includes(e?.message);}
       }finally{busy=false;if(save.isConnected)save.disabled=blocked;if(attempted)lockTarget();}
+    },'choiceDialogSave');
+    const actions=make('div','','choiceDialogActions lnGC11Actions');
+    actions.append(btn(tr('Zrušit','Cancel'),()=>{if(!busy)close();},'choiceDialogSecondary'),save);root.append(actions);
+  }
+  // GC11C: separate editor and API actions. An old server cannot silently
+  // downgrade a vacation to an ordinary event. No automatic declines by default.
+  function vacationForm(root,ctx,allTargets,day,existing=null,deleting=false){
+    root.replaceChildren();
+    const isNew=!existing,targets=isNew?allTargets.filter(t=>t.primary):allTargets;
+    const event=existing?.event;
+    if(!targets.length){info(root,tr('Vyber vlastní primární Google kalendář.','Select your primary Google calendar.'));return;}
+    const back=isNew?btn(tr('← Běžná událost','← Regular event'),()=>form(root,ctx,allTargets,day),'lnGC11Target lnGC11TypeButton'):null;
+    if(back)root.append(back);
+    root.append(make('strong',tr('Dovolená / Mimo kancelář','Out of office'),'lnGC11VacationHeading'));
+    const {target,lock:lockTarget}=calendarControl(root,targets,isNew);
+    const title=keyboardField(input('text',event?.title||tr('Dovolená','Out of office')),'google-vacation-title');title.maxLength=500;
+    const description=keyboardField(make('textarea'),'google-vacation-description');description.value=event?.description||'';description.maxLength=10000;description.rows=2;
+    const start=input('hidden',event?localValue(new Date(event.start.dateTime)):day+'T00:00');
+    const end=input('hidden',event?localValue(new Date(event.end.dateTime)):shiftDay(day,1)+'T00:00');
+    const whole=input('checkbox');whole.checked=!event||(start.value.endsWith('T00:00')&&end.value.endsWith('T00:00'));
+    const [first,last]=timedDays(start.value,end.value);
+    const from=input('hidden',first),through=input('hidden',last);
+    const modes=[
+      ['declineNone',tr('Neodmítat schůzky','Do not decline')],
+      ['declineOnlyNewConflictingInvitations',tr('Pouze nové schůzky','Only new invitations')],
+      ['declineAllConflictingInvitations',tr('Nové i existující schůzky','New and existing invitations')]
+    ];
+    let mode=modes.some(m=>m[0]===event?.declineMode)?event.declineMode:'declineNone';
+    const reply=keyboardField(make('textarea'),'google-vacation-reply');reply.value=event?.declineMessage||'';reply.maxLength=1000;reply.rows=3;
+    const consent=input('checkbox');
+    const consentRow=make('label','','lnGC11AllDay lnGC11Consent');
+    consentRow.append(consent,make('span',tr('Potvrzuji automatické odmítání podle zvoleného nastavení.','Confirm automatic declines using the selected setting.')));
+    if(!deleting){
+      control(tr('Název','Title'),title,root);
+      const wholeRow=make('label','','lnGC11AllDay');wholeRow.append(whole,make('span',tr('Celé dny','Whole days')));root.append(wholeRow);
+      const timed=make('div','','lnGC11Times'),days=make('div','','lnGC11Times');
+      dateTimeControl(timed,tr('Začátek','Start'),start,true,root,ctx);
+      dateTimeControl(timed,tr('Konec','End'),end,true,root,ctx);
+      dateTimeControl(days,tr('Od','From'),from,false,root,ctx);
+      dateTimeControl(days,tr('Do včetně','Through'),through,false,root,ctx);
+      root.append(timed,days);
+      const sync=()=>{timed.hidden=whole.checked;days.hidden=!whole.checked;};
+      whole.addEventListener('change',()=>{
+        if(whole.checked){[from.value,through.value]=timedDays(start.value,end.value);from.dispatchEvent(new Event('change'));through.dispatchEvent(new Event('change'));}
+        else{start.value=from.value+'T00:00';end.value=shiftDay(through.value,1)+'T00:00';start.dispatchEvent(new Event('change'));end.dispatchEvent(new Event('change'));}
+        sync();
+      });sync();
+      from.addEventListener('change',()=>{if(through.value<from.value){through.value=from.value;through.dispatchEvent(new Event('change'));}});
+      const group=make('div','','lnGC11VacationModes');group.setAttribute('role','group');group.setAttribute('aria-label',tr('Automatické odmítání schůzek','Automatically decline invitations'));
+      group.append(make('span',tr('Automatické odmítání schůzek','Automatically decline invitations'),'lnGC11ModeLabel'));
+      const warning=make('p','','lnGC11Message');
+      const replyField=make('div');control(tr('Automatická odpověď','Decline message'),reply,replyField);
+      function updateMode(){
+        options.forEach((b,i)=>b.setAttribute('aria-pressed',String(modes[i][0]===mode)));
+        replyField.hidden=consentRow.hidden=mode==='declineNone';
+        consent.checked=false;
+        warning.textContent=mode==='declineAllConflictingInvitations'?tr('Google odmítne i existující kolidující pozvánky. Smazání dovolené je automaticky nepřijme zpět.','Google will also decline existing conflicting invitations. Deleting the status does not automatically reaccept them.'):mode==='declineOnlyNewConflictingInvitations'?tr('Google bude odmítat nové kolidující pozvánky.','Google will decline new conflicting invitations.'):tr('Schůzky se nebudou automaticky odmítat.','Invitations will not be automatically declined.');
+      }
+      const options=modes.map(([value,label])=>btn(label,()=>{mode=value;updateMode();},'lnGC11TargetOption lnGC11ModeOption'));
+      group.append(...options);root.append(group,warning,replyField,consentRow);updateMode();
+      for(const field of [title,description,start,end,from,through,whole,reply,target])for(const eventName of ['input','change'])field.addEventListener(eventName,()=>{consent.checked=false;});
+      control(tr('Popis (volitelné)','Description (optional)'),description,root);
+      root.append(make('p',tr('Časy podle časového pásma zařízení. Dovolená vyžaduje podporovaný primární Google kalendář.','Times use device time zone. Out of office requires a supported primary calendar.'),'lnGC11Message'));
+    }else{
+      root.append(make('p',tr('Smazat dovolenou v Google Kalendáři? Již odmítnuté schůzky se tím automaticky nepřijmou zpět.','Delete out of office? Previously declined invitations are not automatically reaccepted.'),'lnGC11Message'),make('strong',event.title||tr('Dovolená','Out of office')));
+    }
+    const error=make('p','','lnGC11Message');error.setAttribute('role','status');root.append(error);
+    const eventId=isNew?'ln'+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''):existing.ids.eventId;
+    let busy=false,blocked=false;
+    const save=btn(deleting?tr('Smazat z Googlu','Delete from Google'):tr('Uložit do Googlu','Save to Google'),async()=>{
+      if(busy||blocked||!isOpen(root,ctx)||root.closest('[hidden]'))return;
+      const t=targets[Number(target.value)];if(!t)return;
+      if(!deleting&&mode!=='declineNone'&&!consent.checked){error.textContent=tr('Nejdřív potvrď automatické odmítání schůzek.','Confirm automatic declines first.');return;}
+      let payload;
+      try{payload=deleting?{}:vacationPayload(title.value,description.value,whole.checked,whole.checked?from.value:start.value,whole.checked?through.value:end.value,mode,mode==='declineNone'?'':reply.value,consent.checked,event);}
+      catch(e){error.textContent=message(e);return;}
+      busy=true;save.disabled=true;if(back)back.disabled=true;lockTarget();
+      window.LubaNoteKeyboard?.skryjProModal?.();
+      error.textContent=tr('Ukládám do Googlu…','Saving to Google…');
+      const action=isNew?'createOutOfOffice':deleting?'deleteOutOfOffice':'updateOutOfOffice';
+      try{
+        const d=await ctx.api(action,{accountId:t.accountId,calendarId:t.calendarId,eventId,...(existing?{etag:event.etag}:{}),...payload});
+        if(deleting?d.deleted!==true:d.event?.id!==eventId||d.event?.eventType!=='outOfOffice')throw Error('FAILED');
+        if(root===current&&root.isConnected)close();ctx.refresh();
+      }catch(e){if(root.isConnected){error.textContent=message(e);blocked=['EVENT_CONFLICT','EVENT_MISSING','EVENT_READ_ONLY'].includes(e?.message);}}
+      finally{busy=false;if(save.isConnected)save.disabled=blocked;}
     },'choiceDialogSave');
     const actions=make('div','','choiceDialogActions lnGC11Actions');
     actions.append(btn(tr('Zrušit','Cancel'),()=>{if(!busy)close();},'choiceDialogSecondary'),save);root.append(actions);
@@ -230,7 +324,7 @@
       for(const a of accounts){
         const d=await ctx.api('calendars',{accountId:a.google_sub});
         if(!isOpen(root,ctx))return;
-        for(const c of d.calendars||[])if(c.selected===true&&['writer','owner'].includes(c.accessRole))targets.push({accountId:a.google_sub,calendarId:c.id,label:calendarLabel(c.name||c.id,a.email)});
+        for(const c of d.calendars||[])if(c.selected===true&&['writer','owner'].includes(c.accessRole))targets.push({accountId:a.google_sub,calendarId:c.id,primary:c.primary===true&&c.accessRole==='owner',label:calendarLabel(c.name||c.id,a.email)});
       }
       if(!targets.length){info(root,tr('Vyber v Nastavení alespoň jeden kalendář s právem zápisu.','Select at least one writable calendar in Settings.'));return;}
       if(isOpen(root,ctx))form(root,ctx,targets,day);
@@ -244,7 +338,8 @@
       if(!isOpen(root,ctx))return;
       if(d.event?.editable!==true||d.event.id!==ids.eventId)throw Error('EVENT_READ_ONLY');
       const label=tr('Původní kalendář','Original calendar');
-      form(root,ctx,[{...ids,label}],dayKey(new Date()),{ids,event:d.event},deleting);
+      if(d.event.eventType==='outOfOffice')vacationForm(root,ctx,[{...ids,label,primary:true}],dayKey(new Date()),{ids,event:d.event},deleting);
+      else form(root,ctx,[{...ids,label}],dayKey(new Date()),{ids,event:d.event},deleting);
     }catch(e){if(isOpen(root,ctx))info(root,message(e));}
   }
   window.LubaNoteGoogleEventEditorGC11=Object.freeze({create,edit,close});

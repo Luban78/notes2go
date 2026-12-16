@@ -1,7 +1,7 @@
 // GC11A: optional Calendar event write consent; Google mutation APIs are not enabled yet.
 import {createWorker} from './gc10b.mjs';
 import {requestedScopes,grantedScopes,validGrant,sameUpgradeAccount,EVENTS_WRITE} from './gc11a.mjs';
-import {writableRole,editable,validId,createId,eventBody,eventPatch,publicEvent} from './gc11b.mjs';
+import {writableRole,editable,validId,createId,eventBody,eventPatch,publicEvent,vacationEditable,vacationBody,publicVacation} from './gc11b.mjs';
 const env=(key:string)=>Deno.env.get(key)||'';
 const base=env('SUPABASE_URL').replace(/\/$/,'');
 const anon=env('SUPABASE_ANON_KEY'), service=env('SUPABASE_SERVICE_ROLE_KEY');
@@ -129,7 +129,7 @@ async function readEvents(uid:string,sub:string,body:any){
   const items=(d.items||[]).filter((e:any)=>typeof e.id==='string'&&e.status!=='cancelled'&&e.eventType!=='workingLocation'&&e.start&&e.end).map((e:any)=>({
     id:e.id,title:String(e.summary||''),start:e.start,end:e.end,updated:e.updated||null,status:e.status||null,eventType:e.eventType||'default',
     recurringEventId:e.recurringEventId||null,originalStartTime:e.originalStartTime||null,
-    editable:writableRole(d.accessRole)&&editable(e),
+    editable:(writableRole(d.accessRole)&&editable(e))||(d.accessRole==='owner'&&vacationEditable(e)),
     reminders:e.reminders?.useDefault===true?{useDefault:true,overrides:d.defaultReminders||[]}:{useDefault:false,overrides:e.reminders?.overrides||[]}
   }));
   return {items,nextPageToken:d.nextPageToken||null,timeZone:d.timeZone||null};
@@ -166,12 +166,21 @@ async function writeCalendar(uid:string,sub:string,body:any){
   if(!a.selected_calendars.includes(id))throw Error('SOURCE_NOT_SELECTED');
   const info=await googleWrite('https://www.googleapis.com/calendar/v3/users/me/calendarList/'+eq(id),access);
   if(!writableRole(info?.accessRole)||info.deleted)throw Error('GOOGLE_WRITE_DENIED');
-  return {access,url:'https://www.googleapis.com/calendar/v3/calendars/'+eq(id)+'/events'};
+  return {access,primary:info.primary===true&&info.accessRole==='owner',url:'https://www.googleapis.com/calendar/v3/calendars/'+eq(id)+'/events'};
 }
 async function calendarMutation(uid:string,sub:string,body:any){
   await assertWriteActive();
   const action=body.action;
-  const {access,url}=await writeCalendar(uid,sub,body);
+  const {access,url,primary}=await writeCalendar(uid,sub,body);
+  if(action==='createOutOfOffice'){
+    if(!primary)throw Error('OOO_PRIMARY_REQUIRED');
+    if(!createId(body.eventId))throw Error('BAD_REQUEST');
+    const payload={...vacationBody(body,true),id:body.eventId};
+    await assertWriteActive();
+    const e=await googleWrite(url+'?sendUpdates=none',access,'POST',payload);
+    if(e?.id!==body.eventId||e?.eventType!=='outOfOffice')throw Error('GOOGLE_API_FAILED');
+    return {event:publicVacation(e)};
+  }
   if(action==='createCalendarEvent'){
     if(!createId(body.eventId))throw Error('BAD_REQUEST');
     const payload={...eventBody(body),id:body.eventId};
@@ -183,6 +192,23 @@ async function calendarMutation(uid:string,sub:string,body:any){
   if(!validId(body.eventId))throw Error('BAD_REQUEST');
   const eventUrl=url+'/'+eq(body.eventId);
   const old=await googleWrite(eventUrl,access);
+  if(old?.eventType==='outOfOffice'){
+    if(!primary||!vacationEditable(old))throw Error('EVENT_READ_ONLY');
+    if(action==='getCalendarEvent')return {event:publicVacation(old)};
+    if(!['updateOutOfOffice','deleteOutOfOffice'].includes(action))throw Error('EVENT_READ_ONLY');
+    if(typeof body.etag!=='string'||body.etag!==old.etag)throw Error('EVENT_CONFLICT');
+    if(action==='deleteOutOfOffice'){
+      await assertWriteActive();
+      await googleWrite(eventUrl+'?sendUpdates=none',access,'DELETE',undefined,body.etag);
+      return {deleted:true};
+    }
+    const payload=vacationBody(body,false);
+    await assertWriteActive();
+    const e=await googleWrite(eventUrl+'?sendUpdates=none',access,'PATCH',payload,body.etag);
+    if(e?.id!==body.eventId||e?.eventType!=='outOfOffice')throw Error('GOOGLE_API_FAILED');
+    return {event:publicVacation(e)};
+  }
+  if(['updateOutOfOffice','deleteOutOfOffice'].includes(action))throw Error('EVENT_READ_ONLY');
   if(!editable(old))throw Error('EVENT_READ_ONLY');
   if(action==='getCalendarEvent')return {event:publicEvent(old)};
   if(typeof body.etag!=='string'||body.etag!==old.etag)throw Error('EVENT_CONFLICT');
@@ -221,7 +247,7 @@ async function checkedTimedEvent(uid:string,sub:string,body:any){
   const {a,access}=await accessFor(uid,sub);
   if(!a.selected_calendars.includes(calendarId))throw Error('SOURCE_NOT_SELECTED');
   const e=await google('https://www.googleapis.com/calendar/v3/calendars/'+eq(calendarId)+'/events/'+eq(eventId),access);
-  if(e?.id!==eventId||e.status==='cancelled'||e.eventType==='workingLocation'||typeof e.start?.dateTime!=='string')throw Error('EVENT_NOT_ELIGIBLE');
+  if(e?.id!==eventId||e.status==='cancelled'||['workingLocation','outOfOffice'].includes(e.eventType)||typeof e.start?.dateTime!=='string')throw Error('EVENT_NOT_ELIGIBLE');
   const start=Date.parse(e.start.dateTime);
   if(!Number.isFinite(start))throw Error('EVENT_NOT_ELIGIBLE');
   return {calendarId,eventId,startAt:new Date(start).toISOString()};
@@ -372,7 +398,7 @@ Deno.serve(async(req:Request)=>{
     if(body?.action==='saveReminderPreferences')return json(req,200,{ok:true,preferences:await saveReminderPreferences(uid,body),...await alarmHealth(uid)});
     const sub=body?.accountId;
     if(typeof sub!=='string'||!sub||sub.length>255)return json(req,400,{ok:false,error:'BAD_ACCOUNT'});
-    if(['getCalendarEvent','createCalendarEvent','updateCalendarEvent','deleteCalendarEvent'].includes(body.action))return json(req,200,{ok:true,...await calendarMutation(uid,sub,body)});
+    if(['getCalendarEvent','createCalendarEvent','updateCalendarEvent','deleteCalendarEvent','createOutOfOffice','updateOutOfOffice','deleteOutOfOffice'].includes(body.action))return json(req,200,{ok:true,...await calendarMutation(uid,sub,body)});
     if(body.action==='eventReminderPreference')return json(req,200,{ok:true,...await readEventReminderPreference(uid,sub,body)});
     if(body.action==='saveEventReminderPreference')return json(req,200,{ok:true,...await readEventReminderPreference(uid,sub,body,true)});
     if(body.action==='calendars')return json(req,200,{ok:true,calendars:await calendars(uid,sub)});
@@ -401,7 +427,7 @@ Deno.serve(async(req:Request)=>{
     return json(req,400,{ok:false,error:'UNKNOWN_ACTION'});
   }catch(e){
     const code=e instanceof Error?e.message:'FAILED';
-    const safe=['NOT_CONFIGURED','ACCOUNT_NOT_FOUND','RECONNECT_REQUIRED','GOOGLE_API_FAILED','GOOGLE_TOKEN_FAILED','CALENDAR_LIST_TOO_LARGE','TASKLIST_TOO_LARGE','SOURCE_NOT_SELECTED','BAD_REQUEST','DB_FAILED','TOKEN_INVALID','EVENT_NOT_ELIGIBLE','DEVICE_NOT_REGISTERED','MIGRATION_FROZEN','WRITE_CONSENT_REQUIRED','GOOGLE_WRITE_DENIED','EVENT_CONFLICT','EVENT_MISSING','EVENT_READ_ONLY','EVENT_TYPE_CHANGE'];
-    return json(req,code==='ACCOUNT_NOT_FOUND'||code==='EVENT_MISSING'?404:['SOURCE_NOT_SELECTED','WRITE_CONSENT_REQUIRED','GOOGLE_WRITE_DENIED','EVENT_READ_ONLY'].includes(code)?403:['EVENT_CONFLICT','MIGRATION_FROZEN'].includes(code)?409:code==='BAD_REQUEST'||code==='EVENT_NOT_ELIGIBLE'||code==='EVENT_TYPE_CHANGE'?400:503,{ok:false,error:safe.includes(code)?code:'CALENDAR_SERVICE_FAILED'});
+    const safe=['NOT_CONFIGURED','ACCOUNT_NOT_FOUND','RECONNECT_REQUIRED','GOOGLE_API_FAILED','GOOGLE_TOKEN_FAILED','CALENDAR_LIST_TOO_LARGE','TASKLIST_TOO_LARGE','SOURCE_NOT_SELECTED','BAD_REQUEST','DB_FAILED','TOKEN_INVALID','EVENT_NOT_ELIGIBLE','DEVICE_NOT_REGISTERED','MIGRATION_FROZEN','WRITE_CONSENT_REQUIRED','GOOGLE_WRITE_DENIED','EVENT_CONFLICT','EVENT_MISSING','EVENT_READ_ONLY','EVENT_TYPE_CHANGE','OOO_PRIMARY_REQUIRED'];
+    return json(req,code==='ACCOUNT_NOT_FOUND'||code==='EVENT_MISSING'?404:['SOURCE_NOT_SELECTED','WRITE_CONSENT_REQUIRED','GOOGLE_WRITE_DENIED','EVENT_READ_ONLY'].includes(code)?403:['EVENT_CONFLICT','MIGRATION_FROZEN'].includes(code)?409:code==='BAD_REQUEST'||code==='EVENT_NOT_ELIGIBLE'||code==='EVENT_TYPE_CHANGE'||code==='OOO_PRIMARY_REQUIRED'?400:503,{ok:false,error:safe.includes(code)?code:'CALENDAR_SERVICE_FAILED'});
   }
 });

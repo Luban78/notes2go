@@ -42,4 +42,23 @@ export function eventPatch(body,old){
   }
   return payload;
 }
+// GC11C: separate allowlist for app-created out-of-office events. Google
+// deliberately uses an unknown organizer for this event type.
+export function vacationEditable(e){
+  return !!e&&e.eventType==='outOfOffice'&&createId(e.id)&&e.status!=='cancelled'&&
+    !e.locked&&!e.recurringEventId&&!e.recurrence?.length&&!e.attendees?.length&&!e.attendeesOmitted&&
+    !e.conferenceData&&!e.hangoutLink&&!e.attachments?.length&&typeof e.etag==='string'&&e.etag.length>0&&
+    typeof e.start?.dateTime==='string'&&typeof e.end?.dateTime==='string';
+}
+export function vacationBody(body,creating){
+  const modes=['declineNone','declineOnlyNewConflictingInvitations','declineAllConflictingInvitations'];
+  if(body?.allDay!==false||!modes.includes(body.declineMode)||typeof body.declineMessage!=='string'||
+    body.declineMessage.length>1000||(body.declineMode!=='declineNone'&&body.confirmDecline!==true))throw Error('BAD_REQUEST');
+  const payload=eventBody(body);
+  return {...payload,...(creating?{eventType:'outOfOffice'}:{}),transparency:'opaque',
+    outOfOfficeProperties:{autoDeclineMode:body.declineMode,declineMessage:body.declineMessage}};
+}
+export function publicVacation(e){return {...publicEvent(e),eventType:'outOfOffice',editable:vacationEditable(e),
+  declineMode:e.outOfOfficeProperties?.autoDeclineMode||'declineNone',
+  declineMessage:String(e.outOfOfficeProperties?.declineMessage||'')};}
 export function publicEvent(e){return {id:e.id,title:String(e.summary||''),description:String(e.description||''),start:e.start,end:e.end,etag:e.etag,editable:editable(e)};}

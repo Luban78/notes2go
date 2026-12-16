@@ -17,7 +17,7 @@ test('GC10B absolute lead time, custom override, off and global off',async()=>{
 });
 test('GC10B excludes cancelled, declined, workingLocation, all-day and started events',async()=>{
  const rows=await plan([
- entry(event('cancel',30,{status:'cancelled'})),entry(event('work',30,{eventType:'workingLocation'})),
+ entry(event('cancel',30,{status:'cancelled'})),entry(event('work',30,{eventType:'workingLocation'})),entry(event('vacation',30,{eventType:'outOfOffice'})),
  entry(event('declined',30,{attendees:[{self:true,responseStatus:'declined'}]})),
  entry(event('all',30,{start:{date:'2026-12-15'}})),entry(event('past',-1)),entry(event('late',200)),entry(event('good',20))
  ]);
