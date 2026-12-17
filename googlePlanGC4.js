@@ -34,7 +34,7 @@
       if(r.kind==='event'){
         if(e.status==='cancelled'||e.eventType==='workingLocation')continue;
         const timing=eventForDay(e,key);if(!timing)continue;
-        result.push({...timing,id:r.id,text:e.title||'',sourceType:'google-event',account:r.account,accountId:r.accountId,eventId:e.id,source:r.source,eventType:e.eventType||'default',editable:e.editable===true,recurringDeletable:e.recurringDeletable===true,declined:e.declined===true,completed:false});
+        result.push({...timing,id:r.id,text:e.title||'',sourceType:'google-event',account:r.account,accountId:r.accountId,eventId:e.id,source:r.source,eventType:e.eventType||'default',editable:e.editable===true,recurringDeletable:e.recurringDeletable===true,recurringEditable:e.recurringEditable===true,declined:e.declined===true,completed:false});
       }else if(r.kind==='task'&&e.dueDate===key&&e.status!=='completed'){
         result.push({plannedAt:key+'T00:00',timeKind:'dateOnly',id:r.id,text:e.title||'',sourceType:'google-task',account:r.account,source:r.source,completed:false});
       }
@@ -64,7 +64,7 @@
   const active=()=>!screen.hidden||!detail.hidden;
   let generation=0,controller=null,ownerId='',records=[],loadedKey='',requestKey='',state='idle',sourceCount=0;
   let clientRef=null,subscription=null,lastAttempt=0;
-  let writeAccounts=[],writeAvailable=false,writeEpoch=0;
+  let writeAccounts=[],writeAvailable=false,recurringWriteAvailable=false,writeEpoch=0;
   const googleButtons=[];
   for(const id of ['plannerAddTaskButton','dayDetailAddTaskButton']){
     const plus=document.getElementById(id);if(!plus)continue;
@@ -107,7 +107,7 @@
   function invalidate(){
     generation++;controller?.abort();controller=null;
     records=[];loadedKey='';requestKey='';ownerId='';sourceCount=0;state='idle';
-    writeEpoch++;writeAccounts=[];writeAvailable=false;updateWriteButtons();
+    writeEpoch++;writeAccounts=[];writeAvailable=false;recurringWriteAvailable=false;updateWriteButtons();
     window.LubaNoteGoogleEventEditorGC11?.close();
     document.querySelectorAll('.lnGC4Row').forEach(n=>n.remove());status();
   }
@@ -169,7 +169,7 @@
       if(!confirmed())throw Error('AUTH');
       const d=await api(g,'accounts');
       if(!Array.isArray(d.accounts))throw Error('INVALID_PAGE');
-      writeAvailable=d.calendarEventWriteAvailable===true;writeAccounts=d.accounts;updateWriteButtons();
+      writeAvailable=d.calendarEventWriteAvailable===true;recurringWriteAvailable=d.calendarRecurringWriteAvailable===true;writeAccounts=d.accounts;updateWriteButtons();
       const jobs=[];
       for(const a of d.accounts){
         const accountId=a.google_sub,account=a.email||'Google';
@@ -204,7 +204,7 @@
       records=[...snapshot.values()];loadedKey=range.key;state='ready';redraw();
     }catch(e){
       if(g!==generation)return;
-      controller?.abort();records=[];loadedKey='';writeAccounts=[];writeAvailable=false;updateWriteButtons();
+      controller?.abort();records=[];loadedKey='';writeAccounts=[];writeAvailable=false;recurringWriteAvailable=false;updateWriteButtons();
       const code=e?.message;
       state=code==='OFFLINE'?'offline':code==='BACKEND'?'backend':code==='AUTH'||code==='STALE'||code==='AUTH_REQUIRED'?'auth':code==='RECONNECT_REQUIRED'?'reconnect':'error';
       redraw();
@@ -238,7 +238,7 @@
       if(error||!valid()||data?.session?.user?.id!==uid||!data.session.access_token)throw Error('OWNER_CHANGED');
       return {p,s:data.session};
     }
-    return {valid,async api(action,extra){
+    return {valid,recurringWriteAvailable,async api(action,extra){
       const {p,s}=await session(),ctl=new AbortController();
       const timer=setTimeout(()=>ctl.abort(),65000);
       try{
@@ -318,10 +318,12 @@
       const account=writeAccounts.find(a=>a.google_sub===item.accountId);
       const editor=window.LubaNoteGoogleEventEditorGC11;
       const recurringDelete=!task&&!vacation&&item.recurringDeletable===true&&typeof editor?.deleteRecurring==='function';
-      if(task||(item.editable!==true&&!recurringDelete)||!writeAvailable||account?.calendar_write_granted!==true||!editor){void reminder();return;}
+      const recurringEdit=!task&&!vacation&&item.recurringEditable===true&&typeof editor?.editRecurring==='function';
+      if(task||(item.editable!==true&&!recurringDelete&&!recurringEdit)||!writeAvailable||account?.calendar_write_granted!==true||!editor){void reminder();return;}
       const ctx=editorContext(),ids={accountId:item.accountId,calendarId:item.source,eventId:item.eventId};
       const choices=[];
       if(item.editable===true)choices.push({hodnota:'edit',popisek:tr('Upravit událost','Edit event')});
+      if(recurringEdit)choices.push({hodnota:'editRecurring',popisek:tr('Upravit opakovanou událost','Edit recurring event')});
       if(!declined&&!vacation&&item.timeKind==='timed')choices.push({hodnota:'reminder',popisek:tr('Upozornění','Reminder')});
       if(recurringDelete)choices.push({hodnota:'deleteRecurring',popisek:tr('Smazat opakovanou událost','Delete recurring event')});
       else if(item.editable===true)choices.push({hodnota:'delete',popisek:tr('Smazat událost','Delete event')});
@@ -329,6 +331,7 @@
         window.zavriVyberovyModal?.();
         if(!ctx.valid())return;
         if(value==='reminder'){void reminder();return;}
+        if(value==='editRecurring'&&recurringEdit){await editor.editRecurring(ctx,ids);return;}
         if(value==='deleteRecurring'&&recurringDelete){await editor.deleteRecurring(ctx,ids);return;}
         if(item.editable===true&&['edit','delete'].includes(value))await editor.edit(ctx,ids,value==='delete');
       }});

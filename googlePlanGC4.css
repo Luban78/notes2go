@@ -219,3 +219,8 @@ body.ln-luba-klavesnice-open .choiceDialog:has(.lnGC11Editor){max-height:100%;mi
 }
 .lnGC11Declined .lnGC8Body,.lnGC11Declined .lnGC5Start{opacity:.82}
 .lnGC11DeclinedLabel{font-weight:600}
+
+/* GC11F: compact repeat settings, shared modal and date-picker sizing. */
+.lnGC11Recurrence{display:flex;flex-direction:column;gap:7px;min-width:0}
+.lnGC11Recurrence .lnGC11Field input[inputmode=numeric]{font-variant-numeric:tabular-nums}
+.lnGC11Recurrence .lnGC11TargetList{max-height:none}

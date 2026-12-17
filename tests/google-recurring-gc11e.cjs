@@ -98,7 +98,7 @@ test('GC11E flags only server-approved recurring rows, no ordinary edit or remin
  const src=fs.readFileSync(path.join(__dirname,'../server/google-calendar/lubanote-google-calendar/index.ts'),'utf8');
  assert.match(src,/recurringDeletable:d\.accessRole==='owner'&&recurringOccurrence\(e\)/);
  assert.match(src,/if\(!owner\)throw Error\('GOOGLE_WRITE_DENIED'\)/);
- assert.match(src,/getRecurringDelete','deleteRecurringEvent'\]\.includes\(body.action\)/);
+ assert.match(src,/getRecurringDelete','deleteRecurringEvent'(?:,'[A-Za-z]+')*\]\.includes\(body.action\)/);
 });
 
 test('GC11E confirmation UI starts with no selected scope and sends exactly one explicit confirmed request',async()=>{

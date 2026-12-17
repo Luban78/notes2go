@@ -1,7 +1,7 @@
 // GC11A: optional Calendar event write consent; Google mutation APIs are not enabled yet.
 import {createWorker,isDeclined} from './gc10b.mjs';
 import {requestedScopes,grantedScopes,validGrant,sameUpgradeAccount,EVENTS_WRITE} from './gc11a.mjs';
-import {writableRole,editable,validId,createId,eventBody,eventPatch,publicEvent,vacationEditable,vacationBody,publicVacation,recurringOccurrence,recurringDeleteAction} from './gc11b.mjs';
+import {writableRole,editable,validId,createId,eventBody,eventPatch,publicEvent,vacationEditable,vacationBody,publicVacation,recurringOccurrence,recurringDeleteAction,recurringEventBody,recurringEditAction} from './gc11b.mjs';
 const env=(key:string)=>Deno.env.get(key)||'';
 const base=env('SUPABASE_URL').replace(/\/$/,'');
 const anon=env('SUPABASE_ANON_KEY'), service=env('SUPABASE_SERVICE_ROLE_KEY');
@@ -132,6 +132,7 @@ async function readEvents(uid:string,sub:string,body:any){
     recurringEventId:e.recurringEventId||null,originalStartTime:e.originalStartTime||null,
     editable:(writableRole(d.accessRole)&&editable(e))||(d.accessRole==='owner'&&vacationEditable(e)),
     recurringDeletable:d.accessRole==='owner'&&recurringOccurrence(e),
+    recurringEditable:d.accessRole==='owner'&&recurringOccurrence(e),
     reminders:e.reminders?.useDefault===true?{useDefault:true,overrides:d.defaultReminders||[]}:{useDefault:false,overrides:e.reminders?.overrides||[]}
   }));
   return {items,nextPageToken:d.nextPageToken||null,timeZone:d.timeZone||null};
@@ -174,10 +175,11 @@ async function calendarMutation(uid:string,sub:string,body:any){
   await assertWriteActive();
   const action=body.action;
   const {access,url,primary,owner}=await writeCalendar(uid,sub,body);
-  if(action==='getRecurringDelete'||action==='deleteRecurringEvent'){
+  if(['getRecurringDelete','deleteRecurringEvent','getRecurringEdit','updateRecurringEvent'].includes(action)){
     if(!owner)throw Error('GOOGLE_WRITE_DENIED');
     const eventPath=(id:string)=>url+'/'+eq(id);
-    return recurringDeleteAction(body,{
+    const recurringAction=action==='getRecurringEdit'||action==='updateRecurringEvent'?recurringEditAction:recurringDeleteAction;
+    return recurringAction(body,{
       get:(id:string)=>googleWrite(eventPath(id),access),
       // Do not expand an infinite series. Query its master and stored exceptions.
       seriesEntries:async (iCalUID:string)=>{
@@ -207,6 +209,15 @@ async function calendarMutation(uid:string,sub:string,body:any){
     const e=await googleWrite(url+'?sendUpdates=none',access,'POST',payload);
     if(e?.id!==body.eventId||e?.eventType!=='outOfOffice')throw Error('GOOGLE_API_FAILED');
     return {event:publicVacation(e)};
+  }
+  if(action==='createRecurringEvent'){
+    if(!owner)throw Error('GOOGLE_WRITE_DENIED');
+    if(!createId(body.eventId))throw Error('BAD_REQUEST');
+    const payload={...recurringEventBody(body),id:body.eventId};
+    await assertWriteActive();
+    const e=await googleWrite(url+'?sendUpdates=none',access,'POST',payload);
+    if(e?.id!==body.eventId||!Array.isArray(e.recurrence)||!e.recurrence.length)throw Error('GOOGLE_API_FAILED');
+    return {event:publicEvent(e)};
   }
   if(action==='createCalendarEvent'){
     if(!createId(body.eventId))throw Error('BAD_REQUEST');
@@ -418,14 +429,14 @@ Deno.serve(async(req:Request)=>{
     }
     if(body?.action==='accounts'){
       const accounts=await db(accountTable+'?user_id=eq.'+eq(uid)+'&select=google_sub,email,selected_calendars,selected_tasklists,updated_at,calendar_write_granted&order=email.asc');
-      return json(req,200,{ok:true,accounts,calendarWriteConsentAvailable:true,calendarEventWriteAvailable:true});
+      return json(req,200,{ok:true,accounts,calendarWriteConsentAvailable:true,calendarEventWriteAvailable:true,calendarRecurringWriteAvailable:true});
     }
     if(body?.action==='registerGoogleAlarmDevice')return json(req,200,{ok:true,...await alarmWorker.register(uid,body)});
     if(body?.action==='reminderPreferences')return json(req,200,{ok:true,preferences:await reminderPreferences(uid),...await alarmHealth(uid)});
     if(body?.action==='saveReminderPreferences')return json(req,200,{ok:true,preferences:await saveReminderPreferences(uid,body),...await alarmHealth(uid)});
     const sub=body?.accountId;
     if(typeof sub!=='string'||!sub||sub.length>255)return json(req,400,{ok:false,error:'BAD_ACCOUNT'});
-    if(['getCalendarEvent','createCalendarEvent','updateCalendarEvent','deleteCalendarEvent','createOutOfOffice','updateOutOfOffice','deleteOutOfOffice','getRecurringDelete','deleteRecurringEvent'].includes(body.action))return json(req,200,{ok:true,...await calendarMutation(uid,sub,body)});
+    if(['getCalendarEvent','createCalendarEvent','updateCalendarEvent','deleteCalendarEvent','createOutOfOffice','updateOutOfOffice','deleteOutOfOffice','getRecurringDelete','deleteRecurringEvent','createRecurringEvent','getRecurringEdit','updateRecurringEvent'].includes(body.action))return json(req,200,{ok:true,...await calendarMutation(uid,sub,body)});
     if(body.action==='eventReminderPreference')return json(req,200,{ok:true,...await readEventReminderPreference(uid,sub,body)});
     if(body.action==='saveEventReminderPreference')return json(req,200,{ok:true,...await readEventReminderPreference(uid,sub,body,true)});
     if(body.action==='calendars')return json(req,200,{ok:true,calendars:await calendars(uid,sub)});
@@ -454,7 +465,7 @@ Deno.serve(async(req:Request)=>{
     return json(req,400,{ok:false,error:'UNKNOWN_ACTION'});
   }catch(e){
     const code=e instanceof Error?e.message:'FAILED';
-    const safe=['NOT_CONFIGURED','ACCOUNT_NOT_FOUND','RECONNECT_REQUIRED','GOOGLE_API_FAILED','GOOGLE_TOKEN_FAILED','CALENDAR_LIST_TOO_LARGE','TASKLIST_TOO_LARGE','SOURCE_NOT_SELECTED','BAD_REQUEST','DB_FAILED','TOKEN_INVALID','EVENT_NOT_ELIGIBLE','DEVICE_NOT_REGISTERED','MIGRATION_FROZEN','WRITE_CONSENT_REQUIRED','GOOGLE_WRITE_DENIED','EVENT_CONFLICT','EVENT_MISSING','EVENT_READ_ONLY','EVENT_TYPE_CHANGE','OOO_PRIMARY_REQUIRED','RECURRENCE_SCOPE_UNAVAILABLE'];
-    return json(req,code==='ACCOUNT_NOT_FOUND'||code==='EVENT_MISSING'?404:['SOURCE_NOT_SELECTED','WRITE_CONSENT_REQUIRED','GOOGLE_WRITE_DENIED','EVENT_READ_ONLY'].includes(code)?403:['EVENT_CONFLICT','MIGRATION_FROZEN'].includes(code)?409:code==='BAD_REQUEST'||code==='EVENT_NOT_ELIGIBLE'||code==='EVENT_TYPE_CHANGE'||code==='OOO_PRIMARY_REQUIRED'||code==='RECURRENCE_SCOPE_UNAVAILABLE'?400:503,{ok:false,error:safe.includes(code)?code:'CALENDAR_SERVICE_FAILED'});
+    const safe=['NOT_CONFIGURED','ACCOUNT_NOT_FOUND','RECONNECT_REQUIRED','GOOGLE_API_FAILED','GOOGLE_TOKEN_FAILED','CALENDAR_LIST_TOO_LARGE','TASKLIST_TOO_LARGE','SOURCE_NOT_SELECTED','BAD_REQUEST','DB_FAILED','TOKEN_INVALID','EVENT_NOT_ELIGIBLE','DEVICE_NOT_REGISTERED','MIGRATION_FROZEN','WRITE_CONSENT_REQUIRED','GOOGLE_WRITE_DENIED','EVENT_CONFLICT','EVENT_MISSING','EVENT_READ_ONLY','EVENT_TYPE_CHANGE','OOO_PRIMARY_REQUIRED','RECURRENCE_SCOPE_UNAVAILABLE','BAD_RECURRENCE','RECURRENCE_WEEKDAY_START'];
+    return json(req,code==='ACCOUNT_NOT_FOUND'||code==='EVENT_MISSING'?404:['SOURCE_NOT_SELECTED','WRITE_CONSENT_REQUIRED','GOOGLE_WRITE_DENIED','EVENT_READ_ONLY'].includes(code)?403:['EVENT_CONFLICT','MIGRATION_FROZEN'].includes(code)?409:code==='BAD_REQUEST'||code==='EVENT_NOT_ELIGIBLE'||code==='EVENT_TYPE_CHANGE'||code==='OOO_PRIMARY_REQUIRED'||['RECURRENCE_SCOPE_UNAVAILABLE','BAD_RECURRENCE','RECURRENCE_WEEKDAY_START'].includes(code)?400:503,{ok:false,error:safe.includes(code)?code:'CALENDAR_SERVICE_FAILED'});
   }
 });

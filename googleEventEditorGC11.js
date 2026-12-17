@@ -41,7 +41,23 @@
     const n=String(name||'').trim(),e=String(email||'').trim();
     return !n||n.toLowerCase()===e.toLowerCase()?e:!e?n:n+' · '+e;
   }
-  if(typeof module!=='undefined'&&module.exports){module.exports={dayKey,localValue,shiftDay,toInstant,draftPayload,calendarLabel,timedDays,daysTimed,vacationPayload};return;}
+  function repeatDraft(frequency,interval,endMode,untilDate,count,timeZone,allDay){
+    if(frequency==='none')return null;
+    if(!['daily','weekdays','weekly','monthly','yearly'].includes(frequency)||
+       !['never','until','count'].includes(endMode)||!/^\d{1,2}$/.test(String(interval))||Number(interval)<1)throw Error('BAD_RECURRENCE');
+    const config={frequency,interval:Number(interval),endMode};
+    if(endMode==='until'){
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(untilDate))throw Error('BAD_RECURRENCE');
+      config.untilDate=untilDate;
+    }
+    if(endMode==='count'){
+      if(!/^\d{1,3}$/.test(String(count))||Number(count)<1)throw Error('BAD_RECURRENCE');
+      config.count=Number(count);
+    }
+    if(!allDay){if(!timeZone)throw Error('BAD_RECURRENCE');config.timeZone=timeZone;}
+    return config;
+  }
+  if(typeof module!=='undefined'&&module.exports){module.exports={dayKey,localValue,shiftDay,toInstant,draftPayload,calendarLabel,timedDays,daysTimed,vacationPayload,repeatDraft};return;}
   if(typeof window==='undefined')return;
   const cs=()=>/^(cs|sk)/i.test(window.LubaNoteI18n?.ziskejLocale?.()||document.documentElement.lang||'cs');
   const tr=(c,e)=>cs()?c:e;
@@ -57,7 +73,11 @@
       case 'GOOGLE_WRITE_DENIED':case 'SOURCE_NOT_SELECTED':return tr('Do tohoto kalendáře nemáš právo zapisovat nebo není vybraný.','Calendar is not writable or selected.');
       case 'OOO_PRIMARY_REQUIRED':return tr('Dovolenou lze nastavit pouze ve vlastním primárním kalendáři.','Out of office requires your primary calendar.');
       case 'RECURRENCE_SCOPE_UNAVAILABLE':return tr('Tento rozsah mazání už není bezpečně dostupný. Zavři editor a obnov kalendář.','This deletion scope is no longer available. Close the editor and refresh the calendar.');
-      case 'EVENT_TYPE_CHANGE':return tr('Server zatím nepodporuje převod celodenní události.','The server does not yet support changing all-day status.');
+      case 'RECURRENCE_OWNER_REQUIRED':return tr('Opakování lze vytvořit pouze ve vlastním Google kalendáři.','Recurring events require an owned Google calendar.');
+      case 'BAD_RECURRENCE':return tr('Zkontroluj interval opakování a datum nebo počet výskytů.','Check the recurrence interval and end date or count.');
+      case 'RECURRENCE_WEEKDAY_START':return tr('Pro opakování v pracovní dny vyber začátek od pondělí do pátku.','Choose a Monday–Friday start for weekday recurrence.');
+      case 'EVENT_TYPE_CHANGE':return tr('U této opakované události nelze měnit celodenní režim.','All-day status cannot be changed for this recurring event.');
+
       case 'BAD_REQUEST':return tr('Vyplň název a platný čas konce po začátku.','Enter a title and valid end after start.');
       case 'OWNER_CHANGED':return tr('Přihlášení nebo připojení se změnilo.','Account or connection changed.');
       case 'RECONNECT_REQUIRED':return tr('Připoj stejný Google účet znovu.','Reconnect the same Google account.');
@@ -184,22 +204,86 @@
     field.append(label,button,list);root.append(field);
     return {lock(){show(false);button.disabled=true;options.forEach(o=>o.disabled=true);}};
   }
+  // Themed selectors use the existing modal controls; no native Android
+  // select/date popups. New events initially do not repeat.
+  function repeatSelect(root,label,choices,initial,onChange){
+    const field=make('div','','lnGC11Field');
+    const title=make('span',label);
+    const button=make('button','','lnGC11Target');button.type='button';
+    const value=make('span','','lnGC11TargetText');
+    button.append(value,make('span','⌄','lnGC11TargetArrow'));
+    const list=make('div','','lnGC11TargetList');list.hidden=true;
+    let selected=initial;
+    function show(open){list.hidden=!open;button.setAttribute('aria-expanded',String(open));}
+    const options=choices.map(([key,text])=>{
+      const option=btn(text,()=>{if(button.disabled)return;selected=key;show(false);render();onChange?.(key);},'lnGC11TargetOption lnGC11ModeOption');
+      option.value=key;list.append(option);return option;
+    });
+    function render(){
+      value.textContent=choices.find(([key])=>key===selected)?.[1]||'';
+      button.setAttribute('aria-label',label+': '+value.textContent);
+      options.forEach(o=>o.setAttribute('aria-pressed',String(o.value===selected)));
+    }
+    button.addEventListener('click',()=>{if(!button.disabled)show(list.hidden);});show(false);render();
+    field.append(title,button,list);root.append(field);
+    return {get value(){return selected;},lock(locked){show(false);button.disabled=locked;options.forEach(o=>o.disabled=locked);}};
+  }
+  function recurrenceControl(root,ctx,initial,day,allowNone,startValues){
+    const section=make('div','','lnGC11Recurrence');
+    const choices=[
+      ...(allowNone?[['none',tr('Neopakovat','Does not repeat')]]:[]),
+      ['daily',tr('Denně','Daily')],['weekdays',tr('Pracovní dny (po–pá)','Weekdays (Mon–Fri)')],
+      ['weekly',tr('Týdně','Weekly')],['monthly',tr('Měsíčně','Monthly')],['yearly',tr('Ročně','Yearly')]
+    ];
+    const detail=make('div','','lnGC11Recurrence');
+    const frequency=repeatSelect(section,tr('Opakování','Repeat'),choices,initial?.frequency||'none',()=>sync());
+    const intervalField=make('div','','lnGC11Field'),intervalLabel=make('span');
+    const interval=keyboardField(input('text',String(initial?.interval||1)),'google-repeat-interval');interval.inputMode='numeric';interval.maxLength=2;
+    intervalField.append(intervalLabel,interval);detail.append(intervalField);
+    const endMode=repeatSelect(detail,tr('Konec opakování','Repeat ends'),[
+      ['never',tr('Bez konce','Never')],['until',tr('Do data včetně','Through date')],['count',tr('Po počtu výskytů','After number of occurrences')]
+    ],initial?.endMode||'never',()=>sync());
+    const untilBox=make('div','','lnGC11Recurrence'),countBox=make('div','','lnGC11Recurrence');
+    const until=input('hidden',initial?.untilDate||shiftDay(day,30));
+    dateTimeControl(untilBox,tr('Poslední den opakování','Last day of recurrence'),until,false,root,ctx);
+    const count=keyboardField(input('text',String(initial?.count||10)),'google-repeat-count');count.inputMode='numeric';count.maxLength=3;
+    control(tr('Počet výskytů','Number of occurrences'),count,countBox);
+    const hint=make('p','','lnGC11Message');
+    detail.append(untilBox,countBox,hint);section.append(detail);root.append(section);
+    const zone=initial?.timeZone||Intl.DateTimeFormat().resolvedOptions().timeZone;
+    function sync(){
+      const f=frequency.value;
+      detail.hidden=f==='none';untilBox.hidden=endMode.value!=='until';countBox.hidden=endMode.value!=='count';
+      intervalLabel.textContent=tr('Interval','Interval')+' ('+({daily:tr('dny','days'),weekdays:tr('týdny','weeks'),weekly:tr('týdny','weeks'),monthly:tr('měsíce','months'),yearly:tr('roky','years')}[f]||'')+')';
+      hint.textContent=f==='monthly'?tr('Opakuje se ve stejný den měsíce, pokud existuje.','Repeats on the same day of each month when it exists.'):f==='yearly'?tr('Opakuje se ve stejný den a měsíc.','Repeats on the same day and month.'):f==='weekdays'?tr('Začátek musí být v pracovní den.','Start must be on a weekday.'):'';
+      // Default end date stays at least as late as a changed start date.
+      if(!initial&&startValues&&endMode.value==='until'){
+        const startDay=startValues().slice(0,10);
+        if(until.value<startDay){until.value=startDay;until.dispatchEvent(new Event('change'));}
+      }
+    }
+    sync();
+    return {read(allDay){return repeatDraft(frequency.value,interval.value,endMode.value,until.value,count.value,zone,allDay);},
+      lock(locked){frequency.lock(locked);endMode.lock(locked);interval.disabled=locked;count.disabled=locked;untilBox.querySelectorAll('button').forEach(b=>b.disabled=locked);}};
+  }
   function form(root,ctx,targets,selectedDay,existing=null,deleting=false){
     root.replaceChildren();
-    const isNew=!existing;
+    const isNew=!existing,recurringScope=existing?.recurringScope||null;
     const typeControl=isNew&&targets.some(t=>t.primary)?eventTypeControl(root,'normal',()=>vacationForm(root,ctx,targets,selectedDay)):null;
     const {target,lock:lockTarget}=calendarControl(root,targets,isNew);
     const event=existing?.event;
     const title=keyboardField(input('text',event?.title||''),'google-event-title');title.maxLength=500;
     const description=keyboardField(make('textarea'),'google-event-description');description.value=event?.description||'';description.maxLength=10000;description.rows=3;
-    const allDay=input('checkbox');allDay.checked=!!event?.start?.date;
+    const allDay=input('checkbox');allDay.checked=!!event?.start?.date;allDay.disabled=!!recurringScope;
     const start=input('hidden',event?.start?.dateTime?localValue(new Date(event.start.dateTime)):selectedDay+'T09:00');
     const end=input('hidden',event?.end?.dateTime?localValue(new Date(event.end.dateTime)):selectedDay+'T10:00');
     const initialDays=timedDays(start.value,end.value);
     const startDay=input('hidden',event?.start?.date||initialDays[0]);
     const endDay=input('hidden',event?.end?.date?shiftDay(event.end.date,-1):initialDays[1]);
     if(allDay.checked){start.value=startDay.value+'T09:00';end.value=endDay.value+'T10:00';}
+    let repeatControl=null;
     if(!deleting){
+      if(recurringScope)root.append(make('p',recurringScope==='all'?tr('Upravuješ celou sérii včetně minulých výskytů.','Editing the entire series, including past occurrences.'):tr('Mění se pouze vybraný výskyt.','Only the selected occurrence changes.'),'lnGC11Message'));
       control(tr('Název','Title'),title,root);
       const allDayRow=make('label','','lnGC11AllDay');
       allDayRow.append(allDay,make('span',tr('Celý den','All day')));root.append(allDayRow);
@@ -222,6 +306,10 @@
       });sync();
       start.addEventListener('change',()=>{if(end.value<=start.value){const d=new Date(start.value);if(Number.isFinite(+d)){end.value=localValue(new Date(+d+3600000));end.dispatchEvent(new Event('change'));}}});
       startDay.addEventListener('change',()=>{if(endDay.value<startDay.value){endDay.value=startDay.value;endDay.dispatchEvent(new Event('change'));}});
+      if(recurringScope==='all'||(isNew&&ctx.recurringWriteAvailable===true&&targets.some(t=>t.owner===true))){
+        repeatControl=recurrenceControl(root,ctx,recurringScope==='all'?event.repeat:null,selectedDay,isNew,()=>allDay.checked?startDay.value:start.value);
+        if(recurringScope==='all'&&event.repeat?.timeZone)root.append(make('p',tr('Časové pásmo opakování: ','Recurrence time zone: ')+event.repeat.timeZone,'lnGC11Message'));
+      }
       control(tr('Popis','Description'),description,root);
       root.append(make('p',tr('Časy podle časového pásma zařízení. Upozornění nastavíš po uložení přes tři tečky.','Times use device time zone. Set reminders via the event menu after saving.'),'lnGC11Message'));
     }else{
@@ -236,19 +324,29 @@
       if(busy||blocked||!isOpen(root,ctx))return;
       const t=targets[Number(target.value)];if(!t)return;
       let payload;
-      try{payload=deleting?{}:draftPayload(title.value,description.value,allDay.checked,allDay.checked?startDay.value:start.value,allDay.checked?endDay.value:end.value,event);}
+      try{
+        payload=deleting?{}:draftPayload(title.value,description.value,allDay.checked,allDay.checked?startDay.value:start.value,allDay.checked?endDay.value:end.value,event);
+        const repeat=repeatControl?.read(allDay.checked);
+        if(repeat){if(isNew&&t.owner!==true)throw Error('RECURRENCE_OWNER_REQUIRED');payload.repeat=repeat;}
+      }
       catch(e){error.textContent=message(e);return;}
       busy=true;save.disabled=true;error.textContent=tr('Ukládám do Googlu…','Saving to Google…');
       const action=isNew?'createCalendarEvent':deleting?'deleteCalendarEvent':'updateCalendarEvent';
+      const requestAction=recurringScope?'updateRecurringEvent':isNew&&payload.repeat?'createRecurringEvent':action;
+      repeatControl?.lock(true);
       if(isNew){attempted=true;lockTarget();typeControl?.lock();}
       try{
-        const d=await ctx.api(action,{accountId:t.accountId,calendarId:t.calendarId,eventId,...(existing?{etag:event.etag}:{}),...payload});
-        if(deleting?d.deleted!==true:d.event?.id!==eventId)throw Error('FAILED');
+        const d=await ctx.api(requestAction,{accountId:t.accountId,calendarId:t.calendarId,eventId,...(existing?{etag:recurringScope?existing.instanceEtag:event.etag}:{}),
+          ...(recurringScope?{scope:recurringScope,confirmEdit:true,seriesEtag:existing.seriesEtag}:{}),...payload});
+        if(deleting?d.deleted!==true:d.event?.id!==(recurringScope?event.id:eventId)||(recurringScope&&d.scope!==recurringScope))throw Error('FAILED');
         if(root===current&&root.isConnected)close();
         ctx.refresh();
       }catch(e){
-        if(root.isConnected){error.textContent=message(e);blocked=['EVENT_CONFLICT','EVENT_MISSING','EVENT_READ_ONLY'].includes(e?.message);}
-      }finally{busy=false;if(save.isConnected)save.disabled=blocked;if(attempted)lockTarget();}
+        if(root.isConnected){
+          error.textContent=message(e);
+          blocked=recurringScope||payload.repeat?!['BAD_REQUEST','BAD_RECURRENCE','RECURRENCE_WEEKDAY_START'].includes(e?.message):['EVENT_CONFLICT','EVENT_MISSING','EVENT_READ_ONLY'].includes(e?.message);
+        }
+      }finally{busy=false;if(save.isConnected){save.disabled=blocked;repeatControl?.lock(blocked);}if(attempted)lockTarget();}
     },'choiceDialogSave');
     const actions=make('div','','choiceDialogActions lnGC11Actions');
     actions.append(btn(tr('Zrušit','Cancel'),()=>{if(!busy)close();},'choiceDialogSecondary'),save);root.append(actions);
@@ -347,7 +445,7 @@
       for(const a of accounts){
         const d=await ctx.api('calendars',{accountId:a.google_sub});
         if(!isOpen(root,ctx))return;
-        for(const c of d.calendars||[])if(c.selected===true&&['writer','owner'].includes(c.accessRole))targets.push({accountId:a.google_sub,calendarId:c.id,primary:c.primary===true&&c.accessRole==='owner',label:calendarLabel(c.name||c.id,a.email)});
+        for(const c of d.calendars||[])if(c.selected===true&&['writer','owner'].includes(c.accessRole))targets.push({accountId:a.google_sub,calendarId:c.id,primary:c.primary===true&&c.accessRole==='owner',owner:c.accessRole==='owner',label:calendarLabel(c.name||c.id,a.email)});
       }
       if(!targets.length){info(root,tr('Vyber v Nastavení alespoň jeden kalendář s právem zápisu.','Select at least one writable calendar in Settings.'));return;}
       if(isOpen(root,ctx))form(root,ctx,targets,day);
@@ -424,5 +522,26 @@
       recurringDeleteForm(root,ctx,ids,data);
     }catch(e){if(isOpen(root,ctx))info(root,message(e));}
   }
-  window.LubaNoteGoogleEventEditorGC11=Object.freeze({create,edit,deleteRecurring,close});
+  async function editRecurring(ctx,ids){
+    const root=modal(tr('Upravit opakovanou událost','Edit recurring event'));
+    info(root,tr('Načítám možnosti úprav…','Loading edit options…'));
+    try{
+      const data=await ctx.api('getRecurringEdit',ids);
+      if(!isOpen(root,ctx))return;
+      if(data.instance?.id!==ids.eventId||typeof data.instance.etag!=='string'||typeof data.seriesEtag!=='string')throw Error('EVENT_READ_ONLY');
+      const target={...ids,label:tr('Původní kalendář','Original calendar'),owner:true};
+      const openScope=(scope,event)=>{
+        if(!isOpen(root,ctx))return;
+        const day=event.start?.date||dayKey(new Date(event.start?.dateTime));
+        form(root,ctx,[target],day,{ids,event,recurringScope:scope,instanceEtag:data.instance.etag,seriesEtag:data.seriesEtag});
+      };
+      root.replaceChildren(make('strong',data.instance.title||tr('Bez názvu','Untitled')),make('p',tr('Vyber rozsah úpravy','Choose editing scope'),'lnGC11Message'));
+      root.append(btn(tr('Pouze tento výskyt','Only this occurrence'),()=>openScope('this',data.instance),'lnGC11TargetOption lnGC11ModeOption'));
+      if(data.series?.id&&data.series.etag===data.seriesEtag&&data.series.repeat){
+        root.append(btn(tr('Všechny výskyty (celá série)','All occurrences (entire series)'),()=>openScope('all',data.series),'lnGC11TargetOption lnGC11ModeOption'));
+      }else root.append(make('p',tr('Tuto sérii nelze bezpečně přepsat jako celek. Jednotlivý výskyt můžeš upravit.','The entire series cannot be safely rewritten. You can edit a single occurrence.'),'lnGC11Message'));
+      root.append(btn(tr('Zrušit','Cancel'),close,'choiceDialogSecondary'));
+    }catch(e){if(isOpen(root,ctx))info(root,message(e));}
+  }
+  window.LubaNoteGoogleEventEditorGC11=Object.freeze({create,edit,editRecurring,deleteRecurring,close});
 })();
