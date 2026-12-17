@@ -34,7 +34,7 @@
       if(r.kind==='event'){
         if(e.status==='cancelled'||e.eventType==='workingLocation')continue;
         const timing=eventForDay(e,key);if(!timing)continue;
-        result.push({...timing,id:r.id,text:e.title||'',sourceType:'google-event',account:r.account,accountId:r.accountId,eventId:e.id,source:r.source,eventType:e.eventType||'default',editable:e.editable===true,declined:e.declined===true,completed:false});
+        result.push({...timing,id:r.id,text:e.title||'',sourceType:'google-event',account:r.account,accountId:r.accountId,eventId:e.id,source:r.source,eventType:e.eventType||'default',editable:e.editable===true,recurringDeletable:e.recurringDeletable===true,declined:e.declined===true,completed:false});
       }else if(r.kind==='task'&&e.dueDate===key&&e.status!=='completed'){
         result.push({plannedAt:key+'T00:00',timeKind:'dateOnly',id:r.id,text:e.title||'',sourceType:'google-task',account:r.account,source:r.source,completed:false});
       }
@@ -316,16 +316,21 @@
     menu.addEventListener('click',()=>{
       if(menu.disabled||!itemsForDay(dayKey(calendarSelectedDay)).some(x=>x.id===item.id))return;
       const account=writeAccounts.find(a=>a.google_sub===item.accountId);
-      if(task||item.editable!==true||!writeAvailable||account?.calendar_write_granted!==true||!window.LubaNoteGoogleEventEditorGC11){void reminder();return;}
+      const editor=window.LubaNoteGoogleEventEditorGC11;
+      const recurringDelete=!task&&!vacation&&item.recurringDeletable===true&&typeof editor?.deleteRecurring==='function';
+      if(task||(item.editable!==true&&!recurringDelete)||!writeAvailable||account?.calendar_write_granted!==true||!editor){void reminder();return;}
       const ctx=editorContext(),ids={accountId:item.accountId,calendarId:item.source,eventId:item.eventId};
-      const choices=[{hodnota:'edit',popisek:tr('Upravit událost','Edit event')}];
+      const choices=[];
+      if(item.editable===true)choices.push({hodnota:'edit',popisek:tr('Upravit událost','Edit event')});
       if(!declined&&!vacation&&item.timeKind==='timed')choices.push({hodnota:'reminder',popisek:tr('Upozornění','Reminder')});
-      choices.push({hodnota:'delete',popisek:tr('Smazat událost','Delete event')});
+      if(recurringDelete)choices.push({hodnota:'deleteRecurring',popisek:tr('Smazat opakovanou událost','Delete recurring event')});
+      else if(item.editable===true)choices.push({hodnota:'delete',popisek:tr('Smazat událost','Delete event')});
       window.otevriVyberovyModal?.({nadpis:tr('Google událost','Google event'),popis:item.text,moznosti:choices,zavritPoVyberu:false,poVyberu:async value=>{
         window.zavriVyberovyModal?.();
         if(!ctx.valid())return;
         if(value==='reminder'){void reminder();return;}
-        await window.LubaNoteGoogleEventEditorGC11.edit(ctx,ids,value==='delete');
+        if(value==='deleteRecurring'&&recurringDelete){await editor.deleteRecurring(ctx,ids);return;}
+        if(item.editable===true&&['edit','delete'].includes(value))await editor.edit(ctx,ids,value==='delete');
       }});
     });
     actions.append(menu);card.append(body,actions);row.append(time,card);

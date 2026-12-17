@@ -50,12 +50,13 @@
   function message(e){
     switch(e?.message){
       case 'WRITE_CONSENT_REQUIRED':return tr('Obnov souhlas s úpravami událostí v Nastavení → Google.','Renew event editing consent in Settings → Google.');
-      case 'EVENT_READ_ONLY':return tr('Tuto událost zatím nelze upravit. Opakování, pozvánky, hosty, přílohy a videokonference doplníme později.','This event is not editable yet. Recurrence, invitations, guests, attachments and conferences will be added later.');
+      case 'EVENT_READ_ONLY':return tr('Tuto událost ani vybranou akci zatím nelze bezpečně upravit. Pozvánky, hosté, přílohy a videokonference jsou chráněné.','This event or selected action is not editable. Invitations, guests, attachments and conferences are protected.');
       case 'EVENT_CONFLICT':return tr('Událost již existuje nebo se v Googlu změnila. Zavři editor a zkontroluj kalendář před dalším pokusem.','Event already exists or changed in Google. Close and check the calendar before trying again.');
       case 'EVENT_MISSING':return tr('Událost už v Googlu není dostupná.','Event is no longer available.');
       case 'MIGRATION_FROZEN':return tr('Úpravy jsou během migrace pozastavené.','Editing is paused during migration.');
       case 'GOOGLE_WRITE_DENIED':case 'SOURCE_NOT_SELECTED':return tr('Do tohoto kalendáře nemáš právo zapisovat nebo není vybraný.','Calendar is not writable or selected.');
       case 'OOO_PRIMARY_REQUIRED':return tr('Dovolenou lze nastavit pouze ve vlastním primárním kalendáři.','Out of office requires your primary calendar.');
+      case 'RECURRENCE_SCOPE_UNAVAILABLE':return tr('Tento rozsah mazání už není bezpečně dostupný. Zavři editor a obnov kalendář.','This deletion scope is no longer available. Close the editor and refresh the calendar.');
       case 'EVENT_TYPE_CHANGE':return tr('Server zatím nepodporuje převod celodenní události.','The server does not yet support changing all-day status.');
       case 'BAD_REQUEST':return tr('Vyplň název a platný čas konce po začátku.','Enter a title and valid end after start.');
       case 'OWNER_CHANGED':return tr('Přihlášení nebo připojení se změnilo.','Account or connection changed.');
@@ -364,5 +365,64 @@
       else form(root,ctx,[{...ids,label}],dayKey(new Date()),{ids,event:d.event},deleting);
     }catch(e){if(isOpen(root,ctx))info(root,message(e));}
   }
-  window.LubaNoteGoogleEventEditorGC11=Object.freeze({create,edit,close});
+  // GC11E: server previews eligible deletion scopes. Start without selection;
+  // even a single occurrence needs an explicit scope and destructive confirmation.
+  function recurringDeleteForm(root,ctx,ids,preview){
+    root.replaceChildren();
+    const event=preview.event;
+    const date=event.start?.date|| (event.start?.dateTime?localValue(new Date(event.start.dateTime)):'');
+    const format=value=>value.slice(0,10).split('-').reverse().join('.')+(value.includes('T')?' '+value.slice(11,16):'');
+    root.append(make('strong',event.title||tr('Bez názvu','Untitled')),make('p',tr('Vybraný výskyt: ','Selected occurrence: ')+format(date),'lnGC11Message'));
+    const group=make('div','','lnGC11VacationModes');
+    group.setAttribute('role','group');group.setAttribute('aria-label',tr('Rozsah mazání','Deletion scope'));
+    group.append(make('span',tr('Rozsah mazání','Deletion scope'),'lnGC11ModeLabel'));
+    const scopes=[
+      ['this',tr('Pouze tento výskyt','Only this occurrence'),tr('Ostatní výskyty zůstanou beze změny.','Other occurrences will remain unchanged.')],
+      ['following',tr('Tento a všechny následující','This and all following'),tr('Události od vybraného výskytu včetně zmizí. Předchozí výskyty zůstanou.','The selected and following occurrences will be removed. Earlier ones remain.')],
+      ['all',tr('Všechny výskyty','All occurrences'),tr('Smaže se celá série včetně minulých i budoucích výskytů.','The whole series, including past and future occurrences, will be deleted.')]
+    ];
+    let scope='',busy=false,blocked=false;
+    const warning=make('p',tr('Vyber rozsah. Zatím nebylo nic smazáno.','Choose a scope. Nothing has been deleted.'),'lnGC11Message');
+    const options=scopes.filter(([key])=>preview.scopes.includes(key)).map(([key,label,description])=>{
+      const option=btn(label,()=>{
+        if(busy||blocked||!isOpen(root,ctx))return;
+        scope=key;warning.textContent=description;
+        options.forEach(o=>o.setAttribute('aria-pressed',String(o.value===scope)));
+        save.disabled=false;
+      },'lnGC11TargetOption lnGC11ModeOption');
+      option.value=key;option.setAttribute('aria-pressed','false');group.append(option);return option;
+    });
+    root.append(group,warning);
+    if(preview.scopes.length<3)root.append(make('p',tr('Některé rozsahy nelze u této série bezpečně nabídnout.','Some scopes are not safely available for this series.'),'lnGC11Message'));
+    const error=make('p','','lnGC11Message');error.setAttribute('role','status');root.append(error);
+    const save=btn(tr('Smazat z Googlu','Delete from Google'),async()=>{
+      if(busy||blocked||!isOpen(root,ctx)||!preview.scopes.includes(scope))return;
+      const selected=scope;
+      busy=true;save.disabled=true;options.forEach(o=>o.disabled=true);
+      error.textContent=tr('Mažu v Google Kalendáři…','Deleting in Google Calendar…');
+      try{
+        const d=await ctx.api('deleteRecurringEvent',{...ids,scope:selected,confirmDelete:true,etag:event.etag,seriesEtag:preview.seriesEtag});
+        if(d.deleted!==true||d.scope!==selected)throw Error('FAILED');
+        if(root===current&&root.isConnected)close();ctx.refresh();
+      }catch(e){
+        // No blind retry after an uncertain destructive operation.
+        blocked=true;if(root.isConnected)error.textContent=message(e);
+      }finally{busy=false;if(save.isConnected)save.disabled=true;}
+    },'choiceDialogSave');
+    save.disabled=true;
+    const actions=make('div','','choiceDialogActions lnGC11Actions');
+    actions.append(btn(tr('Zrušit','Cancel'),()=>{if(!busy)close();},'choiceDialogSecondary'),save);root.append(actions);
+  }
+  async function deleteRecurring(ctx,ids){
+    const root=modal(tr('Smazat opakovanou událost','Delete recurring event'));
+    info(root,tr('Načítám možnosti mazání…','Loading deletion options…'));
+    try{
+      const data=await ctx.api('getRecurringDelete',ids);
+      if(!isOpen(root,ctx))return;
+      if(data.event?.id!==ids.eventId||typeof data.event.etag!=='string'||typeof data.seriesEtag!=='string'||
+         !Array.isArray(data.scopes)||!data.scopes.includes('this')||data.scopes.some(s=>!['this','following','all'].includes(s)))throw Error('EVENT_READ_ONLY');
+      recurringDeleteForm(root,ctx,ids,data);
+    }catch(e){if(isOpen(root,ctx))info(root,message(e));}
+  }
+  window.LubaNoteGoogleEventEditorGC11=Object.freeze({create,edit,deleteRecurring,close});
 })();
