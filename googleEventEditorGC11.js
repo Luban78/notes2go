@@ -298,7 +298,7 @@
       const group=make('div','','lnGC11VacationModes');group.setAttribute('role','group');group.setAttribute('aria-label',tr('Automatické odmítání schůzek','Automatically decline invitations'));
       group.append(make('span',tr('Automatické odmítání schůzek','Automatically decline invitations'),'lnGC11ModeLabel'));
       const warning=make('p','','lnGC11Message');
-      const replyField=make('div');control(tr('Automatická odpověď','Decline message'),reply,replyField);
+      const replyField=make('div');control(tr('Zpráva při odmítnutí schůzky','Decline message'),reply,replyField);
       function updateMode(){
         options.forEach((b,i)=>b.setAttribute('aria-pressed',String(modes[i][0]===mode)));
         replyField.hidden=consentRow.hidden=mode==='declineNone';

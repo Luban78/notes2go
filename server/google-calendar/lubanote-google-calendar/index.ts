@@ -1,5 +1,5 @@
 // GC11A: optional Calendar event write consent; Google mutation APIs are not enabled yet.
-import {createWorker} from './gc10b.mjs';
+import {createWorker,isDeclined} from './gc10b.mjs';
 import {requestedScopes,grantedScopes,validGrant,sameUpgradeAccount,EVENTS_WRITE} from './gc11a.mjs';
 import {writableRole,editable,validId,createId,eventBody,eventPatch,publicEvent,vacationEditable,vacationBody,publicVacation} from './gc11b.mjs';
 const env=(key:string)=>Deno.env.get(key)||'';
@@ -128,6 +128,7 @@ async function readEvents(uid:string,sub:string,body:any){
   const d=await google('https://www.googleapis.com/calendar/v3/calendars/'+eq(id)+'/events?'+p,access);
   const items=(d.items||[]).filter((e:any)=>typeof e.id==='string'&&e.status!=='cancelled'&&e.eventType!=='workingLocation'&&e.start&&e.end).map((e:any)=>({
     id:e.id,title:String(e.summary||''),start:e.start,end:e.end,updated:e.updated||null,status:e.status||null,eventType:e.eventType||'default',
+    declined:isDeclined(e),
     recurringEventId:e.recurringEventId||null,originalStartTime:e.originalStartTime||null,
     editable:(writableRole(d.accessRole)&&editable(e))||(d.accessRole==='owner'&&vacationEditable(e)),
     reminders:e.reminders?.useDefault===true?{useDefault:true,overrides:d.defaultReminders||[]}:{useDefault:false,overrides:e.reminders?.overrides||[]}
@@ -247,7 +248,7 @@ async function checkedTimedEvent(uid:string,sub:string,body:any){
   const {a,access}=await accessFor(uid,sub);
   if(!a.selected_calendars.includes(calendarId))throw Error('SOURCE_NOT_SELECTED');
   const e=await google('https://www.googleapis.com/calendar/v3/calendars/'+eq(calendarId)+'/events/'+eq(eventId),access);
-  if(e?.id!==eventId||e.status==='cancelled'||['workingLocation','outOfOffice'].includes(e.eventType)||typeof e.start?.dateTime!=='string')throw Error('EVENT_NOT_ELIGIBLE');
+  if(e?.id!==eventId||e.status==='cancelled'||['workingLocation','outOfOffice'].includes(e.eventType)||isDeclined(e)||typeof e.start?.dateTime!=='string')throw Error('EVENT_NOT_ELIGIBLE');
   const start=Date.parse(e.start.dateTime);
   if(!Number.isFinite(start))throw Error('EVENT_NOT_ELIGIBLE');
   return {calendarId,eventId,startAt:new Date(start).toISOString()};

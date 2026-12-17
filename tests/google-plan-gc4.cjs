@@ -132,3 +132,59 @@ test('GC10A preferences are service-only; GC10B delivery requires explicit pilot
  assert.match(backend,/req\.headers\.get\('authorization'\)!=='Bearer '\+service/);
  assert.doesNotMatch(backend,/calendar\.events\.readonly.*calendar\.events['"]/);
 });
+
+
+test('GC11D invitation RSVP is independent of task completion, including all-day and multi-day rows',()=>{
+ const data={id:'meeting',title:'Meeting',start:{date:'2026-12-17'},end:{date:'2026-12-19'}};
+ const rows=declined=>project([{kind:'event',id:'r',accountId:'a',source:'c',data:{...data,declined}}],'2026-12-18');
+ assert.equal(rows(true)[0].declined,true);
+ assert.equal(rows(true)[0].completed,false);
+ assert.equal(rows(false)[0].declined,false);
+ assert.equal(rows(undefined)[0].declined,false); // older server
+ assert.equal(rows('true')[0].declined,false);
+});
+test('GC11D declined row has a status and cannot open reminder preferences; accepted row remains normal',async()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const js=fs.readFileSync(path.join(__dirname,'../googlePlanGC4.js'),'utf8');
+ const css=fs.readFileSync(path.join(__dirname,'../googlePlanGC4.css'),'utf8');
+ const fn=js.slice(js.indexOf('  function renderRow'),js.indexOf('  let wasActive'));
+ class Node{
+   constructor(tag,text,cls){this.tag=tag;this.textContent=text;this.children=[];this.classes=new Set((cls||'').split(' '));this.classList={add:c=>this.classes.add(c)};this.isConnected=true;}
+   append(...children){this.children.push(...children);}
+   setAttribute(){}
+   addEventListener(event,fn){this[event]=fn;}
+ }
+ const notices=[],calls=[];
+ const item={id:'test',sourceType:'google-event',timeKind:'timed',startTime:'08:00',endTime:'09:00',text:'Meeting',accountId:'a',eventId:'e',source:'c'};
+ const run=(declined)=>{
+   const current={...item,declined},target=new Node('root');
+   const window={otevriVyberovyModal:d=>notices.push(d),LubaNoteGoogleReminderPrefsGC10:{openEvent:()=>calls.push('prefs')}};
+   const render=new Function('make','tr','window','itemsForDay','dayKey','calendarSelectedDay','ownerId','generation','active','confirmed','api','writeAccounts','writeAvailable',fn+';return renderRow;')(
+     (...a)=>new Node(...a),(c,e)=>c,window,()=>[current],()=>'',new Date(),'a',1,()=>true,()=>true,async()=>({deliveryActive:true}),[],false);
+   render(target,current);return target.children[0];
+ };
+ const declined=run(true),normal=run(false);
+ assert.equal(declined.classes.has('lnGC11Declined'),true);
+ assert.equal(normal.classes.has('lnGC11Declined'),false);
+ const flatten=n=>[n,...n.children.flatMap(flatten)];
+ const children=flatten(declined);
+ assert.equal(children.some(n=>n.textContent==='Odmítnuto'),true);
+ assert.equal(flatten(normal).some(n=>n.textContent==='Odmítnuto'),false);
+ children.find(n=>n.tag==='button').click();
+ assert.match(notices[0].popis,/Upozornění je pozastaveno/);
+ assert.deepEqual(calls,[]);
+ flatten(normal).find(n=>n.tag==='button').click();
+ await Promise.resolve();
+ assert.deepEqual(calls,['prefs']);
+ assert.match(css,/\.lnGC11Declined \.lnGC8Card \.lnGC5Title/);
+ assert.match(css,/text-decoration:line-through/);
+});
+test('GC11D API projects only the decline flag and rejects declined reminder preference requests',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const backend=fs.readFileSync(path.join(__dirname,'../server/google-calendar/lubanote-google-calendar/index.ts'),'utf8');
+ const read=backend.slice(backend.indexOf('async function readEvents'),backend.indexOf('async function assertWriteActive'));
+ assert.match(read,/declined:isDeclined\(e\)/);
+ assert.doesNotMatch(read,/attendees\s*:/);
+ const pref=backend.slice(backend.indexOf('async function checkedTimedEvent'),backend.indexOf('async function readEventReminderPreference'));
+ assert.match(pref,/isDeclined\(e\).*EVENT_NOT_ELIGIBLE/);
+});

@@ -210,3 +210,12 @@ body.ln-luba-klavesnice-open .choiceDialog:has(.lnGC11Editor){max-height:100%;mi
 .lnGC11Consent{font-size:.85em;line-height:1.3}
 .lnGC11Editor [hidden]{display:none!important}
 .lnGC8Card.lnGC11VacationCard{--ln-gc8-marker:var(--color-accent)}
+ 
+/* A declined invitation stays visible; do not mark it as a completed task. */
+.lnGC11Declined .lnGC8Card{--ln-gc8-marker:var(--color-text-secondary)}
+#calendarDayItems .lnGC11Declined .lnGC8Card .lnGC5Title,
+#dayDetailItems .lnGC11Declined .lnGC8Card .lnGC5Title {
+  text-decoration:line-through;color:var(--color-text-secondary)
+}
+.lnGC11Declined .lnGC8Body,.lnGC11Declined .lnGC5Start{opacity:.82}
+.lnGC11DeclinedLabel{font-weight:600}

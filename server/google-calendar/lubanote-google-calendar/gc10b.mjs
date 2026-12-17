@@ -13,6 +13,11 @@ const enc=new TextEncoder();
 const eq=encodeURIComponent;
 const validMinutes=n=>Number.isInteger(n)&&n>=1&&n<=1440;
 const tuple=(...a)=>JSON.stringify(a);
+// The attendee for this calendar copy is the only relevant RSVP; other
+// guests declining must never silence the user's own reminder.
+export function isDeclined(e){
+  return Array.isArray(e?.attendees)&&e.attendees.some(a=>a?.self===true&&a.responseStatus==='declined');
+}
 export async function buildProjection({enabled,minutes,events,overrides,now,digest}){
   if(!enabled)return [];
   if(!validMinutes(minutes)||!Number.isSafeInteger(now))throw Error('BAD_PREFERENCE');
@@ -21,7 +26,7 @@ export async function buildProjection({enabled,minutes,events,overrides,now,dige
   for(const entry of events){
     const e=entry.event;
     if(!e||typeof e.id!=='string'||e.status==='cancelled'||['workingLocation','outOfOffice'].includes(e.eventType)||
-       typeof e.start?.dateTime!=='string'||e.attendees?.some(a=>a.self===true&&a.responseStatus==='declined'))continue;
+       typeof e.start?.dateTime!=='string'||isDeclined(e))continue;
     const start=Date.parse(e.start.dateTime);
     if(!Number.isSafeInteger(start)||start<=now||start>now+DAY+90*MIN)continue;
     const source=tuple(entry.accountId,entry.calendarId,e.id);

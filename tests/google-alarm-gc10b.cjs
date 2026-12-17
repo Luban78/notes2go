@@ -80,6 +80,19 @@ test('GC10B worker sends only full snapshots; updates, cancellation, retry and d
  events=[];clock+=60000;sendFailure=true;assert.equal((await worker.tick('l5')).ok,false);assert.deepEqual(JSON.parse(sent[2].rows),[]);
  sendFailure=false;clock+=60000;assert.equal((await worker.tick('l6')).ok,true);assert.deepEqual(JSON.parse(sent[3].rows),[]);
  enabled=false;events=[event('one',60)];const before=pages;clock+=60000;assert.equal((await worker.tick('l7')).ok,true);assert.equal(pages,before);
+ // A real worker revision removes the scheduled occurrence on decline
+ // and restores it on acceptance, without touching reminder preferences.
+ enabled=true;events=[event('one',60,{attendees:[{self:true,responseStatus:'accepted'}]})];
+ clock+=60000;assert.equal((await worker.tick('l8')).ok,true);
+ const accepted=JSON.parse(sent.at(-1).rows);assert.equal(accepted.length,1);
+ events=[{...events[0],attendees:[{self:true,responseStatus:'declined'}]}];
+ clock+=60000;assert.equal((await worker.tick('l9')).ok,true);
+ assert.deepEqual(JSON.parse(sent.at(-1).rows),[]);
+ const declineRevision=Number(sent.at(-1).revision);
+ events=[{...events[0],attendees:[{self:true,responseStatus:'accepted'}]}];
+ clock+=60000;assert.equal((await worker.tick('l10')).ok,true);
+ assert.deepEqual(JSON.parse(sent.at(-1).rows),accepted);
+ assert.ok(Number(sent.at(-1).revision)>declineRevision);
  assert.equal(sent.every(x=>x.kind==='lubanote_google_alarm_gc10b'),true);
 });
 test('GC10B native routing uses existing queue and isolates note handoff',()=>{
@@ -95,4 +108,21 @@ test('GC10B native routing uses existing queue and isolates note handoff',()=>{
  assert.match(b,/registerGoogleAlarmDevice/);
  assert.match(b,/if\(String\(tap.noteId\).startsWith\('gc10b:'\)\)/);
  assert.match(b,/resolveRemoteOccurrence699DAQ/);
+});
+
+
+test('GC11D only the calendar copy RSVP suppresses alarms; reacceptance restores custom lead and same ID',async()=>{
+ const {isDeclined}=await load();
+ const accepted=event('meeting',40,{attendees:[{self:true,responseStatus:'accepted'},{email:'guest@example.invalid',responseStatus:'declined'}]});
+ const declined={...accepted,attendees:[{self:true,responseStatus:'declined'},{responseStatus:'accepted'}]};
+ const override=[{google_sub:'a',calendar_id:'c',event_id:'meeting',mode:'custom',minutes_before:17}];
+ assert.equal(isDeclined(accepted),false);
+ assert.equal(isDeclined(declined),true);
+ assert.equal(isDeclined({}),false);
+ assert.equal(isDeclined({attendees:[{responseStatus:'declined'}]}),false);
+ assert.equal(isDeclined({attendees:[{self:true,responseStatus:'tentative'}]}),false);
+ const first=await plan([entry(accepted)],override);
+ assert.equal(first.length,1);assert.equal(first[0][2],now+23*60000);
+ assert.deepEqual(await plan([entry(declined)],override),[]);
+ assert.deepEqual(await plan([entry(accepted)],override),first);
 });
