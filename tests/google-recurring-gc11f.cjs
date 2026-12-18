@@ -153,17 +153,43 @@ test('GC11F recurrence form selects structured options, hides details by default
  const dateTimeControl=(root,label,node)=>root.append(make('button',label),node);
  const control=(label,node,root)=>root.append(make('span',label),node);
  const controlFactory=new Function('make','btn','tr','keyboardField','input','dateTimeControl','control','shiftDay','repeatDraft',block+';return recurrenceControl;')(
-  make,btn,(c,e)=>c,n=>n,input,dateTimeControl,control,ui.shiftDay,ui.repeatDraft);
+  make,btn,(c,e)=>c,()=>{throw Error('Recurrence must not open the keyboard');},input,dateTimeControl,control,ui.shiftDay,ui.repeatDraft);
  const form=controlFactory(root,{},null,'2026-12-18',true,()=> '2026-12-18');
  const section=root.children[0],detail=section.children[1];
  assert.equal(detail.hidden,true);assert.equal(form.read(false),null);
  const nodes=flatten(root);
+ const stepper=(label,all=nodes)=>all.find(n=>n.attrs['role']==='group'&&n.attrs['aria-label']===label).children;
+ const [minus,interval,plus]=stepper('Jak často');
+ const [countMinus,count,countPlus]=stepper('Počet výskytů');
+ nodes.find(n=>n.value==='daily').click();
+ assert.equal(interval.textContent,'Každý den');
+ assert.deepEqual(form.read(false),{frequency:'daily',interval:1,endMode:'never',timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone});
+ assert.equal(minus.disabled,true);minus.click();assert.equal(form.read(true).interval,1);
+ plus.click();assert.equal(interval.textContent,'Každé 2 dny');assert.equal(form.read(true).interval,2);
+ minus.click();assert.equal(interval.textContent,'Každý den');
  nodes.find(n=>n.value==='weekdays').click();assert.equal(detail.hidden,false);
+ assert.equal(interval.textContent,'Každý týden');
  nodes.find(n=>n.value==='count').click();
  assert.deepEqual(form.read(true),{frequency:'weekdays',interval:1,endMode:'count',count:10});
+ countPlus.click();assert.equal(count.textContent,'11');assert.equal(form.read(true).count,11);
+ countMinus.click();assert.equal(count.textContent,'10');
  form.lock(true);assert.equal(nodes.find(n=>n.value==='weekly').disabled,true);
+ assert.equal(plus.disabled,true);assert.equal(countPlus.disabled,true);plus.click();countPlus.click();
+ assert.deepEqual(form.read(true),{frequency:'weekdays',interval:1,endMode:'count',count:10});
  nodes.find(n=>n.value==='weekly').click();assert.equal(form.read(true).frequency,'weekdays');
  form.lock(false);nodes.find(n=>n.value==='weekly').click();assert.equal(form.read(true).frequency,'weekly');
+ for(let i=0;i<101;i++)plus.click();
+ assert.equal(form.read(true).interval,99);assert.equal(plus.disabled,true);
+ for(let i=0;i<1001;i++)countPlus.click();
+ assert.equal(form.read(true).count,999);assert.equal(countPlus.disabled,true);
+ for(let i=0;i<1001;i++)countMinus.click();
+ assert.equal(form.read(true).count,1);assert.equal(countMinus.disabled,true);
+ const existingRoot=new Node('root');
+ const existing=controlFactory(existingRoot,{}, {frequency:'monthly',interval:3,endMode:'count',count:27,timeZone:'Europe/Prague'},'2026-12-18',false);
+ const existingNodes=flatten(existingRoot);
+ assert.equal(stepper('Jak často',existingNodes)[1].textContent,'Každé 3 měsíce');
+ assert.equal(stepper('Počet výskytů',existingNodes)[1].textContent,'27');
+ assert.deepEqual(existing.read(false),{frequency:'monthly',interval:3,endMode:'count',count:27,timeZone:'Europe/Prague'});
 });
 
 test('GC11F event menu exposes edit scope as well as existing recurring delete and reminders',async()=>{

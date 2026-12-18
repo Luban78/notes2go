@@ -228,6 +228,40 @@
     field.append(title,button,list);root.append(field);
     return {get value(){return selected;},lock(locked){show(false);button.disabled=locked;options.forEach(o=>o.disabled=locked);}};
   }
+  // Keep the numeric state independent of the app keyboard and hidden inputs.
+  function repeatStepper(root,label,initial,max,format){
+    const field=make('div','','lnGC11Field');
+    const row=make('div','','lnGC11Stepper');
+    row.setAttribute('role','group');row.setAttribute('aria-label',label);
+    let value=Number(initial),locked=false;
+    const number=make('span','','lnGC11StepValue');
+    number.setAttribute('aria-live','polite');
+    const minus=btn('−',()=>change(-1),'lnGC11Target lnGC11StepButton');
+    const plus=btn('+',()=>change(1),'lnGC11Target lnGC11StepButton');
+    minus.setAttribute('aria-label',tr('Snížit: ','Decrease: ')+label);
+    plus.setAttribute('aria-label',tr('Zvýšit: ','Increase: ')+label);
+    function render(){
+      number.textContent=format(value);
+      minus.disabled=locked||value<=1;plus.disabled=locked||value>=max;
+    }
+    function change(delta){
+      if(locked)return;
+      value=Math.max(1,Math.min(max,value+delta));render();
+    }
+    row.append(minus,number,plus);field.append(make('span',label),row);root.append(field);
+    render();
+    return {get value(){return value;},render,lock(next){locked=next;render();}};
+  }
+  function repeatIntervalText(frequency,n){
+    const unit=({
+      daily:['den','dny','dnů','day'],weekly:['týden','týdny','týdnů','week'],
+      weekdays:['týden','týdny','týdnů','week'],monthly:['měsíc','měsíce','měsíců','month'],
+      yearly:['rok','roky','let','year']
+    })[frequency];
+    if(!unit)return String(n);
+    return n===1?tr('Každý '+unit[0],'Every '+unit[3]):
+      tr((n<=4?'Každé ':'Každých ')+n+' '+unit[n<=4?1:2],'Every '+n+' '+unit[3]+'s');
+  }
   function recurrenceControl(root,ctx,initial,day,allowNone,startValues){
     const section=make('div','','lnGC11Recurrence');
     const choices=[
@@ -237,24 +271,21 @@
     ];
     const detail=make('div','','lnGC11Recurrence');
     const frequency=repeatSelect(section,tr('Opakování','Repeat'),choices,initial?.frequency||'none',()=>sync());
-    const intervalField=make('div','','lnGC11Field'),intervalLabel=make('span');
-    const interval=keyboardField(input('text',String(initial?.interval||1)),'google-repeat-interval');interval.inputMode='numeric';interval.maxLength=2;
-    intervalField.append(intervalLabel,interval);detail.append(intervalField);
+    const interval=repeatStepper(detail,tr('Jak často','How often'),initial?.interval??1,99,n=>repeatIntervalText(frequency.value,n));
     const endMode=repeatSelect(detail,tr('Konec opakování','Repeat ends'),[
       ['never',tr('Bez konce','Never')],['until',tr('Do data včetně','Through date')],['count',tr('Po počtu výskytů','After number of occurrences')]
     ],initial?.endMode||'never',()=>sync());
     const untilBox=make('div','','lnGC11Recurrence'),countBox=make('div','','lnGC11Recurrence');
     const until=input('hidden',initial?.untilDate||shiftDay(day,30));
     dateTimeControl(untilBox,tr('Poslední den opakování','Last day of recurrence'),until,false,root,ctx);
-    const count=keyboardField(input('text',String(initial?.count||10)),'google-repeat-count');count.inputMode='numeric';count.maxLength=3;
-    control(tr('Počet výskytů','Number of occurrences'),count,countBox);
+    const count=repeatStepper(countBox,tr('Počet výskytů','Number of occurrences'),initial?.count??10,999,n=>String(n));
     const hint=make('p','','lnGC11Message');
     detail.append(untilBox,countBox,hint);section.append(detail);root.append(section);
     const zone=initial?.timeZone||Intl.DateTimeFormat().resolvedOptions().timeZone;
     function sync(){
       const f=frequency.value;
       detail.hidden=f==='none';untilBox.hidden=endMode.value!=='until';countBox.hidden=endMode.value!=='count';
-      intervalLabel.textContent=tr('Interval','Interval')+' ('+({daily:tr('dny','days'),weekdays:tr('týdny','weeks'),weekly:tr('týdny','weeks'),monthly:tr('měsíce','months'),yearly:tr('roky','years')}[f]||'')+')';
+      interval.render();
       hint.textContent=f==='monthly'?tr('Opakuje se ve stejný den měsíce, pokud existuje.','Repeats on the same day of each month when it exists.'):f==='yearly'?tr('Opakuje se ve stejný den a měsíc.','Repeats on the same day and month.'):f==='weekdays'?tr('Začátek musí být v pracovní den.','Start must be on a weekday.'):'';
       // Default end date stays at least as late as a changed start date.
       if(!initial&&startValues&&endMode.value==='until'){
@@ -264,7 +295,7 @@
     }
     sync();
     return {read(allDay){return repeatDraft(frequency.value,interval.value,endMode.value,until.value,count.value,zone,allDay);},
-      lock(locked){frequency.lock(locked);endMode.lock(locked);interval.disabled=locked;count.disabled=locked;untilBox.querySelectorAll('button').forEach(b=>b.disabled=locked);}};
+      lock(locked){frequency.lock(locked);endMode.lock(locked);interval.lock(locked);count.lock(locked);untilBox.querySelectorAll('button').forEach(b=>b.disabled=locked);}};
   }
   function form(root,ctx,targets,selectedDay,existing=null,deleting=false){
     root.replaceChildren();
